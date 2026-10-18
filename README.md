@@ -1,0 +1,269 @@
+# MonkiClock 🐵🕐
+
+Convertidor de husos horarios para Windows que vive en la **bandeja del sistema**.
+
+Sin ventana principal, sin instalador, sin runtime que instalar: un único `.exe` nativo
+que arranca en ~130 ms y ocupa alrededor de **15 MB de RAM**.
+
+Hecho para una persona concreta (mi esposa) que trabaja con gente en Estados Unidos y
+sólo necesita saber *"¿qué hora es allá?"* sin abrir el navegador ni la calculadora.
+
+---
+
+## ¿Por qué se llama MonkiClock?
+
+Porque mi esposa y yo nos decimos **"monkey"** o **"mono"** cariñosamente. De ahí salió
+el nombre, y de ahí también el 🐵.
+
+Y hay una segunda razón: es una app **deliberadamente sencilla**. Hace una sola cosa, la
+hace rápido y no pretende ser un producto serio ni competir con nada. El nombre tan poco
+serio es honesto con lo que es.
+
+---
+
+## Cómo se ve
+
+Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el sistema cambia.
+
+| Tema claro | Tema oscuro |
+|:---:|:---:|
+| ![Tema claro](docs/tema-claro.png) | ![Tema oscuro](docs/tema-oscuro.png) |
+
+*(El diseño original de referencia está en [`referencia.png`](referencia.png).)*
+
+---
+
+## Qué hace
+
+- **Convierte la hora entre ciudades al instante.** Eliges una ciudad de origen, escribes
+  una hora (o dejas la hora actual) y ves esa misma hora en todas las ciudades de tu lista.
+- **Modo en vivo.** Por defecto muestra la hora real, actualizándose sola. En cuanto
+  escribes una hora, pasa a modo fijo para que puedas convertir "las 15:30 de Santiago".
+  El botón **Ahora** vuelve a la hora real.
+- **Varias ciudades.** Lista desplazable (rueda del ratón) con las ciudades que tú elijas
+  de un catálogo de ~30 zonas horarias.
+- **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*.
+- **Quitar ciudades.** Clic derecho sobre una fila → *Quitar de la lista*.
+- **Atajo global.** `Alt + Shift + T` abre/cierra el panel desde cualquier parte.
+- **Todo offline.** Las reglas de husos horarios las trae Windows; no hay red, ni cuentas,
+  ni telemetría.
+
+La conversión entiende el **horario de verano** de cada país, porque delega en
+`TimeZoneInfo` del propio sistema operativo.
+
+---
+
+## Cómo funciona (por dentro)
+
+```
+Program.cs ─┬─ arranque, instancia única, hotkey, menú de bandeja
+            └─ --install / --uninstall
+Core/
+  TimeConverter.cs    el "motor": instante + zona -> hora local
+  ZoneCatalog.cs      catálogo de ciudades <-> zona IANA
+  Settings.cs         preferencias en %APPDATA%\MonkiClock\settings.json
+  AutoStart.cs        inicio con Windows (clave Run de HKCU)
+  SingleInstance.cs   mutex + mensaje para pedir "ábrete"
+  Diag.cs             error.log / trace.log
+Tray/
+  TrayIcon.cs         icono de bandeja con Shell_NotifyIcon
+  FlyoutHost.cs       crea el panel al abrir, lo destruye al cerrar
+UI/
+  FlyoutForm.cs       el panel: pintado, layout, scroll, edición, tema
+  Theme.cs            paletas clara/oscura y métricas
+  CityRow.cs, FlagPainter.cs, AppIcons.cs, ...
+```
+
+Puntos clave del diseño:
+
+1. **No hay ventana principal.** Sólo un icono en la bandeja y un panel que aparece
+   encima del icono. No aparece en la barra de tareas ni en Alt+Tab.
+2. **El panel se crea cuando lo abres y se destruye cuando lo cierras.** Mientras la app
+   está en segundo plano no existe nada de UI viva: por eso el consumo en reposo es tan bajo.
+3. **Native AOT.** El `.exe` es código máquina nativo, no IL. Arranca en milisegundos y no
+   requiere tener .NET instalado en el PC.
+4. **El registro de Windows manda.** Al arrancar, la app lee la clave `Run` y reconcilia
+   con el archivo de ajustes, para que un `settings.json` perdido no desactive el
+   arranque automático sin avisar.
+5. **Sin permisos de administrador.** El inicio automático usa `HKCU\...\Run`, que es del
+   usuario. Nada de servicios, tareas programadas, UAC ni instalación en `Program Files`.
+
+### Números reales (medidos en Windows 11)
+
+| Métrica | Valor |
+|---|---|
+| RAM en reposo (privada) | ~15,5 MB |
+| RAM con el panel abierto | ~16,2 MB |
+| Arranque en frío hasta el bucle de mensajes | ~134 ms |
+| Tamaño del `.exe` (autocontenido) | ~42,5 MB |
+
+---
+
+## Cómo instalarlo como aplicación de inicio
+
+La app es **portátil**: no hay instalador de Windows. Se copia una carpeta y se ejecuta un
+archivo **una sola vez**.
+
+### 1. Copia la carpeta
+
+Copia la carpeta completa (generada con `tools\make-portable.ps1`, ver más abajo) a un
+lugar definitivo, por ejemplo:
+
+```
+C:\MonkiClock
+```
+
+Contiene:
+
+```
+MonkiClock.exe            la app
+vcruntime140_cor3.dll     runtime que el .exe necesita al lado
+Instalar.cmd              puesta en marcha (una vez)
+Desinstalar.cmd           quitar el inicio automático
+LEEME.txt                 las mismas instrucciones para quien la use
+```
+
+### 2. Ejecuta `Instalar.cmd` (doble clic)
+
+Eso hace tres cosas:
+
+1. **Registra el inicio con Windows**: escribe `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MonkiClock`
+   apuntando al `.exe` de esta carpeta.
+2. **Crea un acceso directo** en el menú Inicio.
+3. **Abre la app** (aparece el icono junto al reloj).
+
+> Puede salir el aviso azul de SmartScreen (*"Windows protegió tu PC"*). Es normal en
+> programas sin firma digital: **Más información → Ejecutar de todas formas**.
+>
+> En Windows 11 los iconos nuevos se esconden tras la flecha **`^`**: arrastra el icono
+> hacia afuera una vez y queda fijo.
+
+### 3. Alternativa sin scripts
+
+Si prefieres no usar los `.cmd`, la app acepta los comandos directamente:
+
+```powershell
+.\MonkiClock.exe --install      # activa el inicio automático
+.\MonkiClock.exe --uninstall    # lo desactiva
+```
+
+Doble clic normal (sin argumentos) sencillamente abre la app.
+
+**Importante:** el inicio automático apunta a la ruta exacta de la carpeta. Si la mueves o
+la renombras, vuelve a ejecutar `Instalar.cmd`.
+
+---
+
+## Cómo quitar el inicio automático
+
+Tres formas, de la más cómoda a la más manual:
+
+1. **Desde la app:** clic derecho en el icono de la bandeja → desmarca **"Iniciar con Windows"**.
+   Se apaga al instante.
+2. **Con el desinstalador:** ejecuta `Desinstalar.cmd`. Quita el inicio automático, elimina
+   el acceso directo del menú Inicio y cierra la app.
+3. **A mano:** borra el valor `MonkiClock` de
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (editor del Registro) o con:
+
+   ```powershell
+   Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name MonkiClock -ErrorAction SilentlyContinue
+   ```
+
+### Borrarlo del todo
+
+1. Quita el inicio automático (arriba).
+2. Borra la carpeta de MonkiClock.
+3. Opcional: borra `%APPDATA%\MonkiClock` para eliminar también ciudades y preferencias.
+
+El `settings.json` vive en `%APPDATA%\MonkiClock\settings.json` y no se deja nada más por
+ahí aparte de un `error.log` si alguna vez algo falla.
+
+---
+
+## Compilar desde el código
+
+Requisitos (sólo para quien compila, **no** para quien usa la app):
+
+- **.NET 8 SDK**
+- **Visual Studio Build Tools** con el workload *"Desarrollo de escritorio con C++"*
+  (Native AOT necesita MSVC; no lo trae el SDK de .NET).
+- `dumpbin`/`cl.exe` se localizan solos si MSVC está instalado.
+
+```powershell
+# Compilar y probar
+dotnet build -c Release
+
+# Publicar el .exe nativo autocontenido
+dotnet publish -c Release -r win-x64
+
+# Armar la carpeta portable en dist\MonkiClock
+powershell -ExecutionPolicy Bypass -File tools\make-portable.ps1
+```
+
+`tools\make-portable.ps1` cierra cualquier instancia en ejecución (Windows no deja
+sobrescribir el `.exe` mientras corre), publica, y arma `dist\MonkiClock` con los 5 archivos
+listos para copiar.
+
+> **Detalle fácil de romper:** `vcruntime140_cor3.dll` no aparece en la tabla de imports del
+> `.exe` (se carga de forma diferida), así que el binario compila y publica sin protestar pero
+> falla **en tiempo de ejecución** si esa DLL no está al lado. El script de empaquetado lo
+> copia y verifica explícitamente.
+
+---
+
+## Uso diario
+
+| Acción | Cómo |
+|---|---|
+| Abrir/cerrar el convertidor | Clic izquierdo en el icono, o `Alt + Shift + T` |
+| Menú (iniciar con Windows, salir) | Clic derecho en el icono |
+| Convertir una hora concreta | Escríbela en el campo de arriba (`15:30`, `1530`, `15.30`) |
+| Volver a la hora real | Botón **Ahora** |
+| Cambiar el origen | Clic derecho en una fila → **Usar como origen** |
+| Quitar una ciudad | Clic derecho en una fila → **Quitar de la lista** |
+| Agregar una ciudad | **+ Agregar ciudad o zona horaria** |
+| Desplazar la lista | Rueda del ratón |
+
+### Diagnóstico
+
+Si algo falla, revisa `%APPDATA%\MonkiClock\error.log`. Para un rastro detallado del ciclo
+de vida de la bandeja y el panel, define `MONKICLOCK_TRACE=1` antes de arrancar y mira
+`trace.log`. También puedes forzar el tema con `MONKICLOCK_THEME=light` o `dark`, útil para
+capturas.
+
+---
+
+## Estado del proyecto
+
+App personal, terminada y en uso. No hay roadmap.
+
+**Limitaciones conocidas:**
+
+- El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez.
+- El catálogo de ciudades es fijo (~30) y la lista de "agregar" no tiene buscador.
+- Mover la carpeta después de instalar invalida la ruta del inicio automático (hay que
+  re-ejecutar `Instalar.cmd`).
+- Sólo Windows (usa WinForms y las zonas horarias del sistema).
+
+---
+
+## English
+
+**MonkiClock** is a tiny time-zone converter for Windows that lives in the system tray. No
+main window, no installer, no .NET runtime required: a single native (Native AOT) `.exe`
+that starts in ~130 ms and idles at ~15 MB of RAM.
+
+The name comes from "monkey"/"mono", a pet name my wife and I use with each other — and
+also from the fact that this is a deliberately simple app that doesn't take itself too
+seriously.
+
+**To install as a startup app:** copy the portable folder to a permanent location and
+double-click `Instalar.cmd` once. It registers `HKCU\...\Run\MonkiClock`, creates a Start
+Menu shortcut, and launches the app. (Accept the SmartScreen prompt; the exe is unsigned.)
+
+**To remove the startup entry:** right-click the tray icon and untick *"Iniciar con
+Windows"*, or run `Desinstalar.cmd` (which also removes the shortcut and closes the app),
+or delete the `MonkiClock` value under `HKCU\...\Run` manually.
+
+Built with C# / .NET 8 / WinForms / Native AOT. Time-zone data comes from Windows itself,
+so the app is fully offline.

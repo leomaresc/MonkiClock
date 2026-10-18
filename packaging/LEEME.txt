@@ -1,0 +1,60 @@
+MonkiClock — Convertidor de hora
+================================
+
+Qué es
+------
+Una app que vive junto al reloj (bandeja del sistema) y convierte la hora
+entre varias ciudades. No tiene ventana principal, no se instala y casi no
+ocupa memoria (ronda los 15 MB).
+
+
+Cómo se instala (una sola vez)
+------------------------------
+1. Copia esta carpeta completa a un lugar definitivo de este PC.
+   Por ejemplo:  C:\MonkiClock
+
+2. Entra en la carpeta y haz doble clic en:  Instalar.cmd
+
+   Eso hace tres cosas:
+     - registra MonkiClock para que se inicie solo con Windows
+     - crea un acceso directo en el menú Inicio
+     - abre la app
+
+3. Puede aparecer un aviso azul de Windows ("Windows protegió tu PC").
+   Es normal en programas sin firma digital: haz clic en
+   "Más información" y después en "Ejecutar de todas formas".
+
+4. Verás el icono junto al reloj. Windows 11 suele esconder los iconos
+   nuevos: haz clic en la flecha "^", arrastra el icono hacia afuera y
+   queda fijo en la bandeja.
+
+
+Cómo se usa
+-----------
+- Clic izquierdo en el icono: abre el convertidor.
+- Atajo de teclado: Alt + Shift + T
+- Clic derecho en una ciudad: usarla como origen o quitarla de la lista.
+- "+ Agregar ciudad o zona horaria": agrega más ciudades.
+- Escribe una hora en el campo de arriba para verla convertida en todas
+  las ciudades. El botón "Ahora" vuelve a la hora real.
+- La rueda del ratón desplaza la lista.
+
+
+Cómo se desinstala
+------------------
+1. Ejecuta:  Desinstalar.cmd
+   (quita el inicio automático y cierra la app)
+
+2. Borra esta carpeta.
+
+3. Opcional: borra  %APPDATA%\MonkiClock  para eliminar también las
+   ciudades guardadas.
+
+También puedes quitar el inicio automático desde el propio menú del
+icono: clic derecho -> "Iniciar con Windows".
+
+
+Aviso importante
+----------------
+El inicio automático apunta a esta carpeta exacta. Si mueves o renombras
+la carpeta, vuelve a ejecutar Instalar.cmd para actualizar la ruta.

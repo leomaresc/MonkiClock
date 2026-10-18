@@ -1,0 +1,41 @@
+# --- Salida de compilación ---
+bin/
+obj/
+publish/
+
+# Carpeta portable generada por tools/make-portable.ps1 (~43 MB de .exe nativo).
+# Se reconstruye con un comando; no se versiona.
+dist/
+
+# --- Restos del compilador / Native AOT ---
+# El .exe de AOT pesa decenas de MB y se regenera, igual que su símbolos.
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.lib
+*.obj
+*.o
+
+# --- Visual Studio / Rider / VS Code ---
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# --- Sistema operativo ---
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# --- Datos locales de la app ---
+# Nunca deberían acabar aquí: viven en %APPDATA%\MonkiClock, no en el repo.
+settings.json
+settings.corrupt-*.json
+error.log
+trace.log

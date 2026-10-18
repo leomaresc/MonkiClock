@@ -1,0 +1,10 @@
+# Proyecto solo para Windows: los .cmd y .ps1 deben conservar CRLF al clonar,
+# o cmd.exe puede fallar al leer saltos de línea LF (etiquetas, goto, bloques if).
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.txt text eol=crlf
+
+# Imágenes: nunca tocar.
+*.png binary
+*.ico binary

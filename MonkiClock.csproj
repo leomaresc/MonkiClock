@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>MonkiClock</AssemblyName>
+    <RootNamespace>MonkiClock</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- Per-monitor DPI awareness for crisp Fluent rendering -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+
+    <!-- Native AOT: single native exe, no runtime dependency, fastest cold start -->
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <StripSymbols>true</StripSymbols>
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <!--
+      PublishAot implies PublishTrimmed, and the SDK blocks trimming for Windows Forms by default
+      (NETSDK1175). WinForms + Native AOT is supported from .NET 8 but requires this explicit opt-in.
+      The trade-off: reflection-driven designer/TypeDescriptor features are unavailable, which this
+      app deliberately does not use.
+    -->
+    <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
+
+    <!-- Tray app: no console, no COM interop (AOT has no built-in COM) -->
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <EnableComHosting>false</EnableComHosting>
+
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <!-- Keep the 147 MB AOT symbol file next to the build, not in the shippable output. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Native AOT has no built-in COM, but WinForms' accessibility layer (UI Automation) needs it:
+      without this, every WM_GETOBJECT / focus / text-selection call throws
+      "COM Interop requires ComWrapper instance registered for marshalling".
+      This package supplies the ComWrappers implementation; we register it in Program.Main.
+    -->
+    <PackageReference Include="WinFormsComInterop" Version="0.5.0" />
+  </ItemGroup>
+
+</Project>
