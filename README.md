@@ -37,6 +37,8 @@ Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el si
 
 - **Convierte la hora entre ciudades al instante.** Eliges una ciudad de origen, escribes
   una hora (o dejas la hora actual) y ves esa misma hora en todas las ciudades de tu lista.
+- **Siglas en inglés.** Cada ciudad muestra su abreviatura oficial (EST/EDT, CST/CDT,
+  MST/MDT, PST/PDT, CLT/CLST, JST…) junto al offset UTC.
 - **Modo en vivo.** Por defecto muestra la hora real, actualizándose sola. En cuanto
   escribes una hora, pasa a modo fijo para que puedas convertir "las 15:30 de Santiago".
   El botón **Ahora** vuelve a la hora real.

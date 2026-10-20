@@ -23,15 +23,78 @@ public static class TimeConverter
     public static DateTimeOffset InZone(DateTimeOffset instant, string tzId)
         => TimeZoneInfo.ConvertTime(instant, Zone(tzId));
 
-    /// <summary>"UTC-3" / "UTC+5:30" — Windows does not expose zone abbreviations.</summary>
+    /// <summary>"UTC-3" / "UTC+5:30"; a zero offset is just "UTC".</summary>
     public static string OffsetLabel(DateTimeOffset local)
     {
         var off = local.Offset;
+        if (off == TimeSpan.Zero) return "UTC";
+
         string sign = off < TimeSpan.Zero ? "\u2212" : "+";
         var abs = off.Duration();
         return abs.Minutes == 0
             ? string.Create(CultureInfo.InvariantCulture, $"UTC{sign}{abs.Hours}")
             : string.Create(CultureInfo.InvariantCulture, $"UTC{sign}{abs.Hours}:{abs.Minutes:00}");
+    }
+
+    /// <summary>
+    /// English abbreviations (EST/EDT, CLT/CLST, ...). Windows does not expose them anywhere —
+    /// TimeZoneInfo only has "Eastern Standard Time"-style names — so the zones we ship are listed
+    /// here by hand. The daylight pick comes from the same TimeZoneInfo that produces the offset,
+    /// so abbreviation and offset can never disagree. Unknown zones simply get no abbreviation.
+    /// </summary>
+    private static readonly Dictionary<string, (string Standard, string? Daylight)> Abbreviations =
+        new(StringComparer.Ordinal)
+        {
+            // Chile
+            ["America/Santiago"] = ("CLT", "CLST"),
+            ["America/Punta_Arenas"] = ("CLT", null),   // Magallanes has no DST
+            ["Pacific/Easter"] = ("EAST", "EASST"),
+
+            // USA — the main use case
+            ["America/New_York"] = ("EST", "EDT"),
+            ["America/Chicago"] = ("CST", "CDT"),
+            ["America/Denver"] = ("MST", "MDT"),
+            ["America/Los_Angeles"] = ("PST", "PDT"),
+            ["America/Anchorage"] = ("AKST", "AKDT"),
+            ["Pacific/Honolulu"] = ("HST", null),
+            ["America/Phoenix"] = ("MST", null),        // Arizona has no DST
+
+            // LatAm
+            ["America/Mexico_City"] = ("CST", null),    // no DST since 2022
+            ["America/Bogota"] = ("COT", null),
+            ["America/Lima"] = ("PET", null),
+            ["America/Argentina/Buenos_Aires"] = ("ART", null),
+            ["America/Sao_Paulo"] = ("BRT", null),      // no DST since 2019
+
+            // Europa
+            ["Europe/Madrid"] = ("CET", "CEST"),
+            ["Europe/London"] = ("GMT", "BST"),
+            ["Europe/Paris"] = ("CET", "CEST"),
+            ["Europe/Berlin"] = ("CET", "CEST"),
+            ["Europe/Amsterdam"] = ("CET", "CEST"),
+            ["Europe/Lisbon"] = ("WET", "WEST"),
+            ["Europe/Moscow"] = ("MSK", null),
+
+            // Asia / Oceanía
+            ["Asia/Dubai"] = ("GST", null),
+            ["Asia/Kolkata"] = ("IST", null),
+            ["Asia/Singapore"] = ("SGT", null),
+            ["Asia/Shanghai"] = ("CST", null),
+            ["Asia/Tokyo"] = ("JST", null),
+            ["Asia/Seoul"] = ("KST", null),
+            ["Australia/Sydney"] = ("AEST", "AEDT"),
+            ["Pacific/Auckland"] = ("NZST", "NZDT"),
+
+            // Referencia
+            ["UTC"] = ("UTC", null),
+        };
+
+    /// <summary>"EDT", "CLST", "JST"... Empty when the zone is not in the table.</summary>
+    public static string Abbreviation(string tzId, DateTimeOffset instant)
+    {
+        if (!Abbreviations.TryGetValue(tzId, out var names)) return string.Empty;
+        if (names.Daylight is null) return names.Standard;
+        return Zone(tzId).IsDaylightSavingTime(instant) ? names.Daylight : names.Standard;
     }
 
     /// <summary>Short tz name from the OS, e.g. "Chile Standard Time"; used as a tooltip fallback.</summary>

@@ -129,7 +129,16 @@ internal sealed class CityRow : Control
 
     private Font RowTimeFontFor() => Theme.RowTimeFont;
 
-    private string MetaText() => $"({TimeConverter.OffsetLabel(TimeConverter.InZone(DateTimeOffset.Now, City.TzId))})";
+    private string MetaText()
+    {
+        var now = DateTimeOffset.Now;
+        var offset = TimeConverter.OffsetLabel(TimeConverter.InZone(now, City.TzId));
+        var abbr = TimeConverter.Abbreviation(City.TzId, now);
+
+        // "(EDT, UTC−4)"; UTC is its own abbreviation, so it would read "(UTC, UTC)".
+        if (abbr.Length == 0 || abbr == offset) return $"({offset})";
+        return $"({abbr}, {offset})";
+    }
 
     protected override void OnResize(EventArgs e)
     {
