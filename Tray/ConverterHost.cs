@@ -5,17 +5,17 @@ using MonkiClock.UI;
 namespace MonkiClock.Tray;
 
 /// <summary>
-/// Creates the flyout on demand, anchors it over the tray icon, and lets it die when it closes.
-/// Nothing of the UI is alive while the app idles in the background.
+/// Creates the converter on demand — as a tray popup or as a normal window — and lets it die when
+/// it closes. Nothing of the UI is alive while the app idles in the background.
 /// </summary>
-internal sealed class FlyoutHost : IDisposable
+internal sealed class ConverterHost : IDisposable
 {
     private readonly AppSettings _settings;
     private readonly TrayIcon _tray;
-    private FlyoutForm? _form;
+    private ConverterForm? _form;
     private bool _hotkeyOn;
 
-    public FlyoutHost(AppSettings settings, TrayIcon tray)
+    public ConverterHost(AppSettings settings, TrayIcon tray)
     {
         _settings = settings;
         _tray = tray;
@@ -34,60 +34,93 @@ internal sealed class FlyoutHost : IDisposable
         }
     }
 
-    public void Toggle()
+    /// <summary>Left click / hotkey: open the popup, close it if already open, or focus the window.</summary>
+    public void TogglePopup()
     {
         if (_form is { IsDisposed: false } open)
         {
+            if (open.Mode == ConverterMode.Window)
+            {
+                FocusWindow(open);
+                return;
+            }
+
             open.Close();
             return;
         }
 
-        Show();
+        ShowPopup();
     }
 
-    public void Show()
+    public void ShowPopup() => Show(window: false);
+
+    public void ShowWindow() => Show(window: true);
+
+    private void Show(bool window)
     {
-        Diag.Trace($"FlyoutHost.Show: enter (form={( _form is null ? "null" : "exists")})");
-        if (_form is { IsDisposed: false }) return;
+        Diag.Trace($"ConverterHost.Show: window={window}");
+
+        if (_form is { IsDisposed: false } existing)
+        {
+            if (existing.Mode == ConverterMode.Window)
+            {
+                FocusWindow(existing);
+                return;
+            }
+
+            existing.Close();
+        }
 
         try
         {
-            var form = new FlyoutForm(_settings, ResolveCities());
+            var form = new ConverterForm(_settings, ResolveCities(), isPopup: !window);
             form.FormClosed += (_, _) =>
             {
                 _form = null;
                 SettingsStore.Save(_settings);
-                Diag.Trace("FlyoutHost: form closed");
+                Diag.Trace("ConverterHost: form closed");
             };
 
             _form = form;
 
             // Force handle creation (builds the UI and final size) before we pick a location,
-            // so the flyout never visibly jumps.
+            // so the popup never visibly jumps.
             _ = form.Handle;
-            Diag.Trace($"FlyoutHost: handle created, size={form.Width}x{form.Height}");
-            Position(form);
-            Diag.Trace($"FlyoutHost: positioned at {form.Location}");
+            Diag.Trace($"ConverterHost: handle created, size={form.Width}x{form.Height}");
+
+            if (!window) Position(form);
 
             form.Show();
 
-            // Form.TopMost alone proved unreliable here: the created window came out with
-            // WS_EX_TOOLWINDOW but without WS_EX_TOPMOST, so the flyout could sit behind a
-            // maximized window. Pin it explicitly, then try to take focus.
-            NativeMethods.SetWindowPos(
-                form.Handle,
-                NativeMethods.HWND_TOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+            if (!window)
+            {
+                // Form.TopMost alone proved unreliable here: the created window came out with
+                // WS_EX_TOOLWINDOW but without WS_EX_TOPMOST, so the popup could sit behind a
+                // maximized window. Pin it explicitly, then try to take focus.
+                NativeMethods.SetWindowPos(
+                    form.Handle,
+                    NativeMethods.HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
 
-            NativeMethods.SetForegroundWindow(form.Handle);
-            Diag.Trace($"FlyoutHost: shown, visible={form.Visible}, bounds={form.Bounds}");
+                NativeMethods.SetForegroundWindow(form.Handle);
+            }
+
+            Diag.Trace($"ConverterHost: shown, visible={form.Visible}, bounds={form.Bounds}");
         }
         catch (Exception ex)
         {
             _form = null;
-            Diag.Log("FlyoutHost.Show", ex);
+            Diag.Log("ConverterHost.Show", ex);
         }
+    }
+
+    private static void FocusWindow(Form form)
+    {
+        if (form.WindowState == FormWindowState.Minimized)
+            form.WindowState = FormWindowState.Normal;
+
+        form.Activate();
     }
 
     private List<CityZone> ResolveCities()

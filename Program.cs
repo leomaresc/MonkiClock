@@ -22,11 +22,14 @@ internal static class Program
         // check on purpose: registering or removing autostart is not "a second copy opening the panel".
         if (args.Length > 0 && TryRunSetupCommand(args[0])) return;
 
+        bool wantsWindow = args.Any(a => a.TrimStart('-', '/').Equals("window", StringComparison.OrdinalIgnoreCase));
+
         using var instance = new SingleInstance();
         if (!instance.TryAcquire())
         {
             // Another copy is already living in the tray: ask it to open, then get out of the way.
-            SingleInstance.SignalPrimary();
+            if (wantsWindow) SingleInstance.SignalPrimaryWindow();
+            else SingleInstance.SignalPrimary();
             return;
         }
 
@@ -52,14 +55,14 @@ internal static class Program
         }
 
         using var tray = new TrayIcon();
-        using var host = new FlyoutHost(settings, tray);
+        using var host = new ConverterHost(settings, tray);
 
         var context = new ApplicationContext();
         using var menu = BuildMenu(settings, host, context);
 
-        tray.LeftClick += host.Toggle;
+        tray.LeftClick += host.TogglePopup;
         tray.RightClick += () => menu.Show(Cursor.Position);
-        tray.HotkeyPressed += host.Toggle;
+        tray.HotkeyPressed += host.TogglePopup;
 
         host.ApplyHotkey();
         tray.Show("MonkiClock \u2014 Convertidor de hora");
@@ -67,9 +70,12 @@ internal static class Program
         // A second launch (or an autostart entry firing) asks the primary instance to open.
         // Marshalling goes through the tray window's own message loop: safe from any thread.
         instance.ShowRequested += tray.PostShowRequest;
-        tray.ShowRequested += host.Show;
+        instance.WindowRequested += host.ShowWindow;
+        tray.ShowRequested += host.ShowPopup;
 
         Diag.Trace("startup complete, entering message loop");
+
+        if (wantsWindow) host.ShowWindow();
 
         // Cold-start probe: the test harness passes the wall clock just before CreateProcess.
         if (long.TryParse(Environment.GetEnvironmentVariable("MONKICLOCK_START_TICKS"), out var startTicks))
@@ -145,14 +151,18 @@ internal static class Program
         }
     }
 
-    private static ContextMenuStrip BuildMenu(AppSettings settings, FlyoutHost host, ApplicationContext context)
+    private static ContextMenuStrip BuildMenu(AppSettings settings, ConverterHost host, ApplicationContext context)
     {
-        var menu = new ContextMenuStrip { ShowImageMargin = false };
-        MenuTheme.Apply(menu);
+        var menu = new ContextMenuStrip();
+        MenuTheme.Apply(menu, checkMargin: true);
 
-        var open = new ToolStripMenuItem("Abrir convertidor");
-        open.Click += (_, _) => host.Show();
+        var open = new ToolStripMenuItem("Abrir");
+        open.Click += (_, _) => host.ShowWindow();
         menu.Items.Add(open);
+
+        var panel = new ToolStripMenuItem("Mostrar panel");
+        panel.Click += (_, _) => host.ShowPopup();
+        menu.Items.Add(panel);
 
         menu.Items.Add(new ToolStripSeparator());
 

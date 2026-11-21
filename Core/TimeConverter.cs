@@ -36,6 +36,19 @@ public static class TimeConverter
             : string.Create(CultureInfo.InvariantCulture, $"UTC{sign}{abs.Hours}:{abs.Minutes:00}");
     }
 
+    /// <summary>"−3" / "+5:30" / "0" — compact left-column offset.</summary>
+    public static string OffsetNumber(DateTimeOffset local)
+    {
+        var off = local.Offset;
+        if (off == TimeSpan.Zero) return "0";
+
+        string sign = off < TimeSpan.Zero ? "\u2212" : "+";
+        var abs = off.Duration();
+        return abs.Minutes == 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{sign}{abs.Hours}")
+            : string.Create(CultureInfo.InvariantCulture, $"{sign}{abs.Hours}:{abs.Minutes:00}");
+    }
+
     /// <summary>
     /// English abbreviations (EST/EDT, CLT/CLST, ...). Windows does not expose them anywhere —
     /// TimeZoneInfo only has "Eastern Standard Time"-style names — so the zones we ship are listed
@@ -101,6 +114,30 @@ public static class TimeConverter
     public static string ZoneDisplayName(string tzId) => Zone(tzId).DisplayName;
 
     public static string FormatTime(DateTimeOffset local) => local.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>"vie 20 nov" — weekday included because the timeline spans midnight.</summary>
+    public static string FormatWeekdayDate(DateTimeOffset local)
+        => local.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+
+    /// <summary>"VIE 20" for the day chips.</summary>
+    public static string FormatDayChip(DateOnly date)
+        => date.ToDateTime(TimeOnly.MinValue).ToString("ddd d", CultureInfo.CurrentCulture).ToUpper(CultureInfo.CurrentCulture);
+
+    /// <summary>Calendar date of an instant in a given zone.</summary>
+    public static DateOnly LocalDate(DateTimeOffset instant, string tzId)
+        => DateOnly.FromDateTime(InZone(instant, tzId).DateTime);
+
+    /// <summary>Wall-clock date + time in a zone, DST-aware.</summary>
+    public static DateTimeOffset WallClock(string tzId, DateOnly date, TimeSpan timeOfDay)
+    {
+        var naive = date.ToDateTime(TimeOnly.MinValue).Add(timeOfDay);
+        var offset = Zone(tzId).GetUtcOffset(naive);
+        return new DateTimeOffset(naive, offset);
+    }
+
+    /// <summary>Midnight starting a local day — the anchor of every timeline row.</summary>
+    public static DateTimeOffset StartOfDay(string tzId, DateOnly date)
+        => WallClock(tzId, date, TimeSpan.Zero);
 
     public static string FormatDate(DateTimeOffset local)
     {

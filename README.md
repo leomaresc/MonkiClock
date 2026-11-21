@@ -2,8 +2,9 @@
 
 Convertidor de husos horarios para Windows que vive en la **bandeja del sistema**.
 
-Sin ventana principal, sin instalador, sin runtime que instalar: un único `.exe` nativo
-que arranca en ~130 ms y ocupa alrededor de **15 MB de RAM**.
+Sin instalador, sin runtime que instalar: un único `.exe` nativo que arranca en ~140 ms y
+ocupa alrededor de **15 MB de RAM** en reposo. Por defecto sólo está en la bandeja; si
+necesitas más sitio, el menú **Abrir** levanta una ventana normal con la misma vista.
 
 Hecho para una persona concreta (mi esposa) que trabaja con gente en Estados Unidos y
 sólo necesita saber *"¿qué hora es allá?"* sin abrir el navegador ni la calculadora.
@@ -23,6 +24,10 @@ serio es honesto con lo que es.
 
 ## Cómo se ve
 
+Una **tabla ancha con línea de tiempo de 24 horas por ciudad**: cada fila pinta su día
+completo (celdas de noche, crepúsculo y día) y la hora elegida queda marcada en la misma
+columna de todas las filas, porque es un solo instante visto desde varios países.
+
 Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el sistema cambia.
 
 | Tema claro | Tema oscuro |
@@ -35,17 +40,26 @@ Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el si
 
 ## Qué hace
 
+- **Una sola línea de tiempo compartida.** Arrastras sobre cualquier fila y todas las
+  ciudades se mueven juntas: es el mismo instante visto desde cada país. También puedes
+  hacer clic en la hora exacta que te interesa.
+- **Selector de días.** Chips con la semana (`VIE 20`, `SÁB 21`…) y flechas para mover la
+  semana; ves el salto de día (viernes/sábado) en cada fila y el offset real de esa fecha,
+  incluido el horario de verano.
 - **Convierte la hora entre ciudades al instante.** Eliges una ciudad de origen, escribes
   una hora (o dejas la hora actual) y ves esa misma hora en todas las ciudades de tu lista.
 - **Siglas en inglés.** Cada ciudad muestra su abreviatura oficial (EST/EDT, CST/CDT,
-  MST/MDT, PST/PDT, CLT/CLST, JST…) junto al offset UTC.
+  MST/MDT, PST/PDT, CLT/CLST, JST…) junto al offset UTC y un offset compacto (`−3`, `+5:30`).
 - **Modo en vivo.** Por defecto muestra la hora real, actualizándose sola. En cuanto
-  escribes una hora, pasa a modo fijo para que puedas convertir "las 15:30 de Santiago".
-  El botón **Ahora** vuelve a la hora real.
+  escribes una hora o eliges un día, pasa a modo fijo. El botón **Ahora** vuelve a la hora real.
+- **Ordenar a tu gusto.** Arrastra el asa de una fila para moverla; el orden se guarda.
+- **Quitar ciudades.** La **×** de la fila, o clic derecho → *Quitar de la lista*.
 - **Varias ciudades.** Lista desplazable (rueda del ratón) con las ciudades que tú elijas
   de un catálogo de ~30 zonas horarias.
-- **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*.
-- **Quitar ciudades.** Clic derecho sobre una fila → *Quitar de la lista*.
+- **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*,
+  o desde el menú del campo de origen (el origen actual sale marcado).
+- **Panel o ventana.** Clic izquierdo / `Alt + Shift + T` abre el panel de bandeja;
+  clic derecho → **Abrir** levanta una ventana normal, redimensionable, con barra de título.
 - **Atajo global.** `Alt + Shift + T` abre/cierra el panel desde cualquier parte.
 - **Todo offline.** Las reglas de husos horarios las trae Windows; no hay red, ni cuentas,
   ni telemetría.
@@ -59,35 +73,43 @@ La conversión entiende el **horario de verano** de cada país, porque delega en
 
 ```
 Program.cs ─┬─ arranque, instancia única, hotkey, menú de bandeja
-            └─ --install / --uninstall
+            └─ --install / --uninstall / --window
 Core/
-  TimeConverter.cs    el "motor": instante + zona -> hora local
+  TimeConverter.cs    el "motor": instante + zona -> hora local, medianoche, fechas
   ZoneCatalog.cs      catálogo de ciudades <-> zona IANA
   Settings.cs         preferencias en %APPDATA%\MonkiClock\settings.json
   AutoStart.cs        inicio con Windows (clave Run de HKCU)
-  SingleInstance.cs   mutex + mensaje para pedir "ábrete"
+  SingleInstance.cs   mutex + mensajes para pedir "ábrete" (panel o ventana)
   Diag.cs             error.log / trace.log
 Tray/
   TrayIcon.cs         icono de bandeja con Shell_NotifyIcon
-  FlyoutHost.cs       crea el panel al abrir, lo destruye al cerrar
+  ConverterHost.cs    crea el panel o la ventana al abrir, los destruye al cerrar
 UI/
-  FlyoutForm.cs       el panel: pintado, layout, scroll, edición, tema
-  Theme.cs            paletas clara/oscura y métricas
-  CityRow.cs, FlagPainter.cs, AppIcons.cs, ...
+  ConverterForm.cs    contenedor: modo popup (sin borde, topmost) o modo ventana
+  ConverterView.cs    la tabla: cabecera, chips de día, lista, scroll, reordenado
+  CityRow.cs          fila: asa, ×, offset, ciudad, sigla, hora y timeline de 24 h
+  Theme.cs            paletas clara/oscura, métricas y tipografías
+  MenuTheme.cs, FlagPainter.cs, AppIcons.cs, ...
 ```
 
 Puntos clave del diseño:
 
-1. **No hay ventana principal.** Sólo un icono en la bandeja y un panel que aparece
-   encima del icono. No aparece en la barra de tareas ni en Alt+Tab.
-2. **El panel se crea cuando lo abres y se destruye cuando lo cierras.** Mientras la app
-   está en segundo plano no existe nada de UI viva: por eso el consumo en reposo es tan bajo.
-3. **Native AOT.** El `.exe` es código máquina nativo, no IL. Arranca en milisegundos y no
+1. **Por defecto no hay ventana principal.** Sólo un icono en la bandeja y un panel que
+   aparece encima del icono. No aparece en la barra de tareas ni en Alt+Tab. La ventana
+   normal sólo existe si la pides (menú **Abrir** o `--window`).
+2. **El panel y la ventana se crean cuando los abres y mueren cuando los cierras.** Mientras
+   la app está en segundo plano no existe nada de UI viva: por eso el consumo en reposo es
+   tan bajo. Una sola vista (`ConverterView`) alimenta los dos modos, así que se comportan
+   idénticos.
+3. **Una sola línea de tiempo.** El ancla es la medianoche local del origen en la fecha
+   elegida; cada fila convierte ese mismo instante a su huso. Por eso la celda seleccionada
+   cae siempre en la misma columna y el salto de día se ve fila a fila.
+4. **Native AOT.** El `.exe` es código máquina nativo, no IL. Arranca en milisegundos y no
    requiere tener .NET instalado en el PC.
-4. **El registro de Windows manda.** Al arrancar, la app lee la clave `Run` y reconcilia
+5. **El registro de Windows manda.** Al arrancar, la app lee la clave `Run` y reconcilia
    con el archivo de ajustes, para que un `settings.json` perdido no desactive el
    arranque automático sin avisar.
-5. **Sin permisos de administrador.** El inicio automático usa `HKCU\...\Run`, que es del
+6. **Sin permisos de administrador.** El inicio automático usa `HKCU\...\Run`, que es del
    usuario. Nada de servicios, tareas programadas, UAC ni instalación en `Program Files`.
 
 ### Números reales (medidos en Windows 11)
@@ -95,8 +117,9 @@ Puntos clave del diseño:
 | Métrica | Valor |
 |---|---|
 | RAM en reposo (privada) | ~15,5 MB |
-| RAM con el panel abierto | ~16,2 MB |
-| Arranque en frío hasta el bucle de mensajes | ~134 ms |
+| RAM con el panel abierto | ~17,4 MB |
+| RAM con panel + ventana | ~17,5 MB |
+| Arranque en frío hasta el bucle de mensajes | ~141 ms |
 | Tamaño del `.exe` (autocontenido) | ~42,5 MB |
 
 ---
@@ -147,6 +170,7 @@ Si prefieres no usar los `.cmd`, la app acepta los comandos directamente:
 ```powershell
 .\MonkiClock.exe --install      # activa el inicio automático
 .\MonkiClock.exe --uninstall    # lo desactiva
+.\MonkiClock.exe --window       # abre la ventana (si la app ya corre, se la pide)
 ```
 
 Doble clic normal (sin argumentos) sencillamente abre la app.
@@ -217,12 +241,16 @@ listos para copiar.
 
 | Acción | Cómo |
 |---|---|
-| Abrir/cerrar el convertidor | Clic izquierdo en el icono, o `Alt + Shift + T` |
+| Abrir/cerrar el panel | Clic izquierdo en el icono, o `Alt + Shift + T` |
+| Abrir la ventana | Clic derecho en el icono → **Abrir** (o `MonkiClock.exe --window`) |
 | Menú (iniciar con Windows, salir) | Clic derecho en el icono |
-| Convertir una hora concreta | Escríbela en el campo de arriba (`15:30`, `1530`, `15.30`) |
+| Mover la hora de todas las ciudades | Arrastrar sobre cualquier fila de la línea de tiempo |
+| Elegir una hora concreta | Clic en la celda de esa hora, o escribirla en el campo (`15:30`, `1530`, `15.30`) |
+| Cambiar de día | Chips de la semana, o las flechas `<` `>` |
 | Volver a la hora real | Botón **Ahora** |
-| Cambiar el origen | Clic derecho en una fila → **Usar como origen** |
-| Quitar una ciudad | Clic derecho en una fila → **Quitar de la lista** |
+| Cambiar el origen | Clic derecho en una fila → **Usar como origen**, o menú del campo de origen |
+| Reordenar filas | Arrastrar el asa de la fila |
+| Quitar una ciudad | La **×** de la fila, o clic derecho → **Quitar de la lista** |
 | Agregar una ciudad | **+ Agregar ciudad o zona horaria** |
 | Desplazar la lista | Rueda del ratón |
 
@@ -243,6 +271,8 @@ App personal, terminada y en uso. No hay roadmap.
 
 - El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez.
 - El catálogo de ciudades es fijo (~30) y la lista de "agregar" no tiene buscador.
+- El panel es ancho (~1040 px): en pantallas pequeñas se ajusta al área de trabajo
+  (mínimo 820 px) y la lista pasa a hacer scroll.
 - Mover la carpeta después de instalar invalida la ruta del inicio automático (hay que
   re-ejecutar `Instalar.cmd`).
 - Sólo Windows (usa WinForms y las zonas horarias del sistema).
@@ -252,8 +282,13 @@ App personal, terminada y en uso. No hay roadmap.
 ## English
 
 **MonkiClock** is a tiny time-zone converter for Windows that lives in the system tray. No
-main window, no installer, no .NET runtime required: a single native (Native AOT) `.exe`
-that starts in ~130 ms and idles at ~15 MB of RAM.
+installer, no .NET runtime required: a single native (Native AOT) `.exe` that starts in
+~140 ms and idles at ~15 MB of RAM. By default it is tray-only; the **Abrir** menu entry
+opens a regular, resizable window with the same view.
+
+The view is a wide table with one 24-hour timeline per city: drag anywhere on a row and
+every city moves together, because it is a single instant seen from several countries.
+Day chips let you jump to another date and see each country's day rollover.
 
 The name comes from "monkey"/"mono", a pet name my wife and I use with each other — and
 also from the fact that this is a deliberately simple app that doesn't take itself too

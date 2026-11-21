@@ -1,24 +1,53 @@
+using System.Globalization;
 using MonkiClock.Core;
 
 namespace MonkiClock.UI;
 
 /// <summary>
-/// One city line: radio + flag + name/zone + converted time/date.
-/// Hand-painted (no child controls) so a row costs one control handle and one paint pass.
+/// One city line: offset, city + abbreviation, local time, and a 24-hour timeline strip.
+/// Hand-painted (no child controls) so a row costs one handle and one paint pass.
 /// </summary>
 internal sealed class CityRow : Control
 {
+    private const int CellCount = 24;
+
+    // Logical x positions. Fixed columns keep every row aligned like a table.
+    private const int OffsetX = 42;
+    private const int OffsetW = 42;
+    private const int CityX = 92;
+    private const int CityW = 170;
+    private const int TimeX = 270;
+    private const int TimeW = 90;
+    private const int TimelineX = 368;
+
+    private readonly int[] _cellHours = new int[CellCount];
+    private readonly bool[] _cellNewDay = new bool[CellCount];
+    private readonly string[] _cellDayLabels = new string[CellCount];
+
+    private DateTimeOffset _windowStart = DateTimeOffset.MinValue;
     private bool _hover;
+    private bool _hoverHandle;
+    private bool _hoverClose;
+    private bool _draggingTime;
+    private bool _draggingHandle;
+    private int _cursorKind = -1;
 
     public CityZone City { get; }
 
     public string TimeText { get; set; } = "";
-
     public string DateText { get; set; } = "";
+    public string OffsetText { get; set; } = "";
+    public string OffsetFullText { get; set; } = "";
+    public string AbbrText { get; set; } = "";
 
     public bool IsOrigin { get; set; }
+    public int SelectedIndex { get; set; }
 
-    public event Action<CityZone>? Chosen;
+    public event Action<CityRow>? RemoveRequested;
+    public event Action<CityRow, int>? TimePicked;
+    public event Action<CityRow>? ReorderStarted;
+    public event Action<CityRow, int>? ReorderMoved;
+    public event Action<CityRow>? ReorderEnded;
 
     public CityRow(CityZone city)
     {
@@ -35,6 +64,52 @@ internal sealed class CityRow : Control
         Height = Theme.S(Theme.RowHeight);
     }
 
+    // ---------------------------------------------------------------- geometry
+
+    private Rectangle HandleRect =>
+        new(Theme.S(8), (Height - Theme.S(18)) / 2, Theme.S(12), Theme.S(18));
+
+    private Rectangle CloseRect =>
+        new(Theme.S(26), (Height - Theme.S(12)) / 2, Theme.S(12), Theme.S(12));
+
+    private Rectangle TimelineRect =>
+        new(Theme.S(TimelineX), Theme.S(18), Math.Max(Theme.S(120), Width - Theme.S(TimelineX) - Theme.S(14)), Theme.S(32));
+
+    private bool InHandle(Point p) => HandleRect.Contains(p);
+    private bool InClose(Point p) => CloseRect.Contains(p);
+    private bool InTimeline(Point p) => TimelineRect.Contains(p);
+
+    // ---------------------------------------------------------------- data
+
+    /// <summary>
+    /// Recomputes the 24 cells for a shared absolute window. Called only when the anchor changes,
+    /// not once per second: the hour labels depend on the window, not on the current time.
+    /// </summary>
+    public void SetWindow(DateTimeOffset start)
+    {
+        if (start == _windowStart) return;
+        _windowStart = start;
+
+        var tz = TimeConverter.Zone(City.TzId);
+        DateOnly? last = null;
+
+        for (int i = 0; i < CellCount; i++)
+        {
+            var local = TimeZoneInfo.ConvertTime(start.AddHours(i), tz);
+            _cellHours[i] = local.Hour;
+
+            var date = DateOnly.FromDateTime(local.DateTime);
+            bool newDay = last is null || date != last.Value;
+            _cellNewDay[i] = newDay;
+            _cellDayLabels[i] = newDay ? TimeConverter.FormatDayChip(date) : "";
+            last = date;
+        }
+
+        Invalidate();
+    }
+
+    // ---------------------------------------------------------------- input
+
     protected override void OnMouseEnter(EventArgs e)
     {
         _hover = true;
@@ -44,23 +119,115 @@ internal sealed class CityRow : Control
 
     protected override void OnMouseLeave(EventArgs e)
     {
-        _hover = false;
-        Invalidate();
+        if (!_draggingTime && !_draggingHandle)
+        {
+            _hover = false;
+            _hoverHandle = false;
+            _hoverClose = false;
+            _cursorKind = -1;
+            Cursor = Cursors.Hand;
+            Invalidate();
+        }
+
         base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        Diag.Trace($"CityRow.OnMouseDown: {City.TzId} at {e.Location} handle={InHandle(e.Location)} close={InClose(e.Location)} timeline={InTimeline(e.Location)}");
+        if (e.Button == MouseButtons.Left)
+        {
+            if (InHandle(e.Location))
+            {
+                _draggingHandle = true;
+                Capture = true;
+                ReorderStarted?.Invoke(this);
+                return;
+            }
+
+            if (InClose(e.Location))
+            {
+                RemoveRequested?.Invoke(this);
+                return;
+            }
+
+            if (InTimeline(e.Location))
+            {
+                _draggingTime = true;
+                Capture = true;
+                PickAt(e.X);
+                return;
+            }
+        }
+
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        bool hh = InHandle(e.Location);
+        bool hc = InClose(e.Location);
+        if (hh != _hoverHandle || hc != _hoverClose)
+        {
+            _hoverHandle = hh;
+            _hoverClose = hc;
+            Invalidate();
+        }
+
+        UpdateCursor(e.Location);
+
+        if (_draggingHandle)
+            ReorderMoved?.Invoke(this, Cursor.Position.Y);
+        else if (_draggingTime)
+            PickAt(e.X);
+
+        base.OnMouseMove(e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left) Chosen?.Invoke(City);
+        if (_draggingHandle)
+        {
+            _draggingHandle = false;
+            Capture = false;
+            ReorderEnded?.Invoke(this);
+            return;
+        }
+
+        if (_draggingTime)
+        {
+            _draggingTime = false;
+            Capture = false;
+            return;
+        }
+
         base.OnMouseUp(e);
     }
 
-    public void SetOrigin(bool value)
+    private void UpdateCursor(Point p)
     {
-        if (IsOrigin == value) return;
-        IsOrigin = value;
-        Invalidate();
+        int kind = InHandle(p) ? 1 : InClose(p) ? 2 : InTimeline(p) ? 3 : 4;
+        if (kind == _cursorKind) return;
+        _cursorKind = kind;
+        Cursor = kind switch
+        {
+            1 => Cursors.SizeAll,
+            2 => Cursors.Hand,
+            3 => Cursors.SizeWE,
+            _ => Cursors.Hand,
+        };
     }
+
+    private void PickAt(int x)
+    {
+        var area = TimelineRect;
+        float cellW = area.Width / (float)CellCount;
+        int index = (int)Math.Floor((x - area.Left) / cellW);
+        index = Math.Clamp(index, 0, CellCount - 1);
+        TimePicked?.Invoke(this, index);
+    }
+
+    // ---------------------------------------------------------------- paint
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -68,12 +235,11 @@ internal sealed class CityRow : Control
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.Clear(Theme.Surface);
 
-        int pad = Theme.S(8);
-        var body = new Rectangle(pad, Theme.S(2), Width - (pad * 2), Height - Theme.S(4));
-
+        int pad = Theme.S(6);
+        var body = new Rectangle(pad, Theme.S(3), Width - (pad * 2), Height - Theme.S(6));
         if (IsOrigin || _hover)
         {
-            using var path = Theme.RoundedRect(body, Theme.SF(6));
+            using var path = Theme.RoundedRect(body, Theme.SF(7));
             using var fill = new SolidBrush(IsOrigin ? Theme.RowSelected : Theme.SurfaceHover);
             g.FillPath(fill, path);
             if (IsOrigin)
@@ -83,62 +249,156 @@ internal sealed class CityRow : Control
             }
         }
 
-        int cy = Height / 2;
+        PaintHandle(g);
+        PaintClose(g);
+        PaintText(g);
+        PaintTimeline(g);
+    }
 
-        // --- Radio ---
-        int radioD = Theme.S(15);
-        int radioX = body.Left + Theme.S(12);
-        var radioRect = new Rectangle(radioX, cy - (radioD / 2), radioD, radioD);
-        using (var ring = new Pen(IsOrigin ? Theme.Accent : Theme.MutedRing, Theme.SF(1.4f)))
-            g.DrawEllipse(ring, radioRect);
-        if (IsOrigin)
+    private void PaintHandle(Graphics g)
+    {
+        var r = HandleRect;
+        using var brush = new SolidBrush(_hoverHandle ? Theme.HandleHover : Theme.Handle);
+
+        float dot = MathF.Max(1.6f, Theme.SF(2.2f));
+        float gapX = Theme.SF(4f);
+        float gapY = Theme.SF(5f);
+        float cx = r.Left + (r.Width / 2f);
+        float cy = r.Top + (r.Height / 2f);
+
+        for (int col = -1; col <= 0; col++)
         {
-            int dot = Theme.S(7);
-            using var dotBrush = new SolidBrush(Theme.Accent);
-            g.FillEllipse(dotBrush, radioRect.X + ((radioRect.Width - dot) / 2f), radioRect.Y + ((radioRect.Height - dot) / 2f), dot, dot);
+            for (int row = -1; row <= 1; row++)
+            {
+                g.FillEllipse(
+                    brush,
+                    cx + (col * gapX) - (dot / 2f),
+                    cy + (row * gapY) - (dot / 2f),
+                    dot,
+                    dot);
+            }
+        }
+    }
+
+    private void PaintClose(Graphics g)
+    {
+        if (!_hover && !_hoverClose) return;
+
+        var r = CloseRect;
+        using var pen = new Pen(_hoverClose ? Theme.TextPrimary : Theme.Glyph, Theme.SF(1.4f))
+        {
+            StartCap = System.Drawing.Drawing2D.LineCap.Round,
+            EndCap = System.Drawing.Drawing2D.LineCap.Round,
+        };
+        g.DrawLine(pen, r.Left, r.Top, r.Right, r.Bottom);
+        g.DrawLine(pen, r.Left, r.Bottom, r.Right, r.Top);
+    }
+
+    private void PaintText(Graphics g)
+    {
+        // Offset, compact ("−3"), like the reference table's left column.
+        var offsetRect = new Rectangle(Theme.S(OffsetX), 0, Theme.S(OffsetW), Height);
+        TextRenderer.DrawText(g, OffsetText, Theme.OffsetFont, offsetRect, Theme.TextSecondary,
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        // City + abbreviation pill, right-aligned in a fixed column so rows line up.
+        int cityX = Theme.S(CityX);
+        int cityW = Theme.S(CityW);
+        int nameTop = Theme.S(9);
+        int nameH = Theme.S(21);
+        int pillW = 0;
+
+        if (AbbrText.Length > 0)
+        {
+            var size = TextRenderer.MeasureText(AbbrText, Theme.AbbrFont);
+            pillW = size.Width + Theme.S(10);
+            int pillH = Theme.S(16);
+            var pill = new Rectangle(cityX + cityW - pillW, nameTop + ((nameH - pillH) / 2), pillW, pillH);
+
+            using var path = Theme.RoundedRect(pill, Theme.SF(4));
+            using var fill = new SolidBrush(Theme.AccentSoft);
+            g.FillPath(fill, path);
+
+            TextRenderer.DrawText(g, AbbrText, Theme.AbbrFont, pill, Theme.Accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
-        // --- Flag ---
-        int flagD = Theme.S(28);
-        int flagX = radioX + radioD + Theme.S(12);
-        FlagPainter.Draw(g, new Rectangle(flagX, cy - (flagD / 2), flagD, flagD), City.CountryCode);
-
-        // --- Names ---
-        int textX = flagX + flagD + Theme.S(14);
-        int rightBlock = Theme.S(84);
-        int nameW = Width - textX - rightBlock;
-        if (nameW < Theme.S(40)) nameW = Theme.S(40);
-
-        var nameRect = new Rectangle(textX, cy - Theme.S(20), nameW, Theme.S(20));
+        int nameW = cityW - pillW - (pillW > 0 ? Theme.S(6) : 0);
+        var nameRect = new Rectangle(cityX, nameTop, nameW, nameH);
         TextRenderer.DrawText(g, City.City, Theme.RowNameFont, nameRect, Theme.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var metaRect = new Rectangle(textX, cy + Theme.S(1), nameW, Theme.S(18));
-        TextRenderer.DrawText(g, MetaText(), Theme.RowMetaFont, metaRect, Theme.TextSecondary,
+        var countryRect = new Rectangle(cityX, Theme.S(31), cityW, Theme.S(17));
+        TextRenderer.DrawText(g, CountryText(), Theme.RowMetaFont, countryRect, Theme.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        // --- Time / date (right aligned, leaving room for the scroll indicator) ---
-        var timeRect = new Rectangle(Width - rightBlock - Theme.S(16), cy - Theme.S(21), rightBlock, Theme.S(24));
-        TextRenderer.DrawText(g, TimeText, RowTimeFontFor(), timeRect, Theme.TextPrimary,
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        // Local time + date.
+        var timeRect = new Rectangle(Theme.S(TimeX), Theme.S(6), Theme.S(TimeW), Theme.S(26));
+        TextRenderer.DrawText(g, TimeText, Theme.RowTimeFont, timeRect, Theme.TextPrimary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
-        var dateRect = new Rectangle(Width - rightBlock - Theme.S(16), cy + Theme.S(2), rightBlock, Theme.S(18));
+        var dateRect = new Rectangle(Theme.S(TimeX), Theme.S(32), Theme.S(TimeW), Theme.S(17));
         TextRenderer.DrawText(g, DateText, Theme.RowMetaFont, dateRect, Theme.TextTertiary,
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
-    private Font RowTimeFontFor() => Theme.RowTimeFont;
-
-    private string MetaText()
+    private string CountryText()
     {
-        var now = DateTimeOffset.Now;
-        var offset = TimeConverter.OffsetLabel(TimeConverter.InZone(now, City.TzId));
-        var abbr = TimeConverter.Abbreviation(City.TzId, now);
-
-        // "(EDT, UTC−4)"; UTC is its own abbreviation, so it would read "(UTC, UTC)".
-        if (abbr.Length == 0 || abbr == offset) return $"({offset})";
-        return $"({abbr}, {offset})";
+        var country = ZoneCatalog.CountryName(City.CountryCode);
+        if (City.CountryCode == "XX" || country == OffsetFullText) return country;
+        return $"{country} \u00b7 {OffsetFullText}";
     }
+
+    private void PaintTimeline(Graphics g)
+    {
+        var area = TimelineRect;
+        float cellW = area.Width / (float)CellCount;
+
+        // Only label the first cell if the next midnight is not immediately on top of it.
+        int firstMidnight = -1;
+        for (int i = 1; i < CellCount; i++)
+        {
+            if (_cellNewDay[i]) { firstMidnight = i; break; }
+        }
+        bool drawStart = firstMidnight < 0 || firstMidnight >= 3;
+
+        for (int i = 0; i < CellCount; i++)
+        {
+            float x = area.Left + (i * cellW);
+            var cell = new RectangleF(x + 1f, area.Top, cellW - 2f, area.Height);
+            bool selected = i == SelectedIndex;
+
+            using (var path = Theme.RoundedRect(cell, Theme.SF(4)))
+            using (var brush = new SolidBrush(selected ? Theme.CellSelected : Tone(_cellHours[i])))
+            {
+                g.FillPath(brush, path);
+            }
+
+            TextRenderer.DrawText(
+                g,
+                _cellHours[i].ToString(CultureInfo.InvariantCulture),
+                selected ? Theme.CellFontBold : Theme.CellFont,
+                Rectangle.Round(cell),
+                selected ? Theme.CellSelectedText : Theme.TimelineText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+            if (_cellNewDay[i] && (i > 0 || drawStart))
+            {
+                var labelRect = new Rectangle((int)x, Theme.S(3), Theme.S(74), Theme.S(14));
+                TextRenderer.DrawText(g, _cellDayLabels[i], Theme.CellFont, labelRect, Theme.TextTertiary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            }
+        }
+    }
+
+    /// <summary>Night / twilight / day tones. Three steps are enough to read the day at a glance.</summary>
+    private static Color Tone(int hour) => hour switch
+    {
+        >= 7 and <= 17 => Theme.TimelineDay,
+        >= 5 and <= 6 => Theme.TimelineTwilight,
+        >= 18 and <= 20 => Theme.TimelineTwilight,
+        _ => Theme.TimelineNight,
+    };
 
     protected override void OnResize(EventArgs e)
     {

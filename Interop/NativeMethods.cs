@@ -34,6 +34,8 @@ internal static class NativeMethods
 
     // ---- DWM ----
     internal const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;      // Win10 18985+ / Win11
+    internal const int DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19; // Win10 17763..18984
     internal const int DWMWCP_DEFAULT = 0;
     internal const int DWMWCP_DONOTROUND = 1;
     internal const int DWMWCP_ROUND = 2;

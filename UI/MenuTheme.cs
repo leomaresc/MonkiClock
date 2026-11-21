@@ -6,7 +6,11 @@ namespace MonkiClock.UI;
 /// </summary>
 internal static class MenuTheme
 {
-    public static void Apply(ContextMenuStrip menu)
+    /// <param name="checkMargin">
+    /// Reserve the left margin for check marks. The image margin (which draws them by default) is
+    /// always off here, so menus that show a current state must ask for this explicitly.
+    /// </param>
+    public static void Apply(ContextMenuStrip menu, bool checkMargin = false)
     {
         bool dark = Theme.IsDark;
         var table = new MenuColorTable(dark);
@@ -15,6 +19,7 @@ internal static class MenuTheme
         menu.BackColor = dark ? Color.FromArgb(255, 43, 43, 43) : Color.FromArgb(255, 252, 252, 252);
         menu.ForeColor = Theme.TextPrimary;
         menu.ShowImageMargin = false;
+        menu.ShowCheckMargin = checkMargin;
     }
 
     private sealed class MenuRenderer : ToolStripProfessionalRenderer
@@ -55,6 +60,9 @@ internal static class MenuTheme
         public override Color ImageMarginGradientBegin => _bg;
         public override Color ImageMarginGradientMiddle => _bg;
         public override Color ImageMarginGradientEnd => _bg;
+        public override Color CheckBackground => _bg;
+        public override Color CheckPressedBackground => _selected;
+        public override Color CheckSelectedBackground => _selected;
         public override Color MenuBorder => _border;
         public override Color MenuItemBorder => _selected;
         public override Color MenuItemSelected => _selected;

@@ -4,8 +4,8 @@ MonkiClock — Convertidor de hora
 Qué es
 ------
 Una app que vive junto al reloj (bandeja del sistema) y convierte la hora
-entre varias ciudades. No tiene ventana principal, no se instala y casi no
-ocupa memoria (ronda los 15 MB).
+entre varias ciudades con una línea de tiempo de 24 horas por ciudad.
+No se instala y casi no ocupa memoria (ronda los 15 MB).
 
 
 Cómo se instala (una sola vez)
@@ -31,13 +31,20 @@ Cómo se instala (una sola vez)
 
 Cómo se usa
 -----------
-- Clic izquierdo en el icono: abre el convertidor.
+- Clic izquierdo en el icono: abre el panel.
 - Atajo de teclado: Alt + Shift + T
-- Clic derecho en una ciudad: usarla como origen o quitarla de la lista.
-- "+ Agregar ciudad o zona horaria": agrega más ciudades.
+- Arrastra sobre cualquier fila de la línea de tiempo: la hora cambia en
+  TODAS las ciudades a la vez, porque es el mismo instante en cada país.
+- Los chips de días (VIE 20, SÁB 21, ...) cambian el día; las flechas
+  "<" y ">" mueven la semana entera.
 - Escribe una hora en el campo de arriba para verla convertida en todas
   las ciudades. El botón "Ahora" vuelve a la hora real.
+- Arrastra el asa (⋮) de una fila para cambiar su orden; la "x" la quita.
+- Clic derecho en una ciudad: usarla como origen o quitarla de la lista.
+- "+ Agregar ciudad o zona horaria": agrega más ciudades.
 - La rueda del ratón desplaza la lista.
+- Clic derecho en el icono -> "Abrir": abre una ventana grande y
+  redimensionable con la misma vista. "Mostrar panel" es el panel normal.
 
 
 Cómo se desinstala
