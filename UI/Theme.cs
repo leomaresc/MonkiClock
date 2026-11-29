@@ -175,6 +175,9 @@ internal static class Theme
     /// <summary>Raised after the palette actually changes, so open forms can restyle in place.</summary>
     public static event Action? Changed;
 
+    /// <summary>Bumped whenever the palette changes, so cached artwork can be dropped.</summary>
+    public static int Version { get; private set; }
+
     /// <summary>Stores and applies a theme id from <see cref="Ids"/>.</summary>
     public static void Apply(string id)
     {
@@ -204,6 +207,7 @@ internal static class Theme
 
         P = palette;
         IsDark = dark;
+        Version++;
         Changed?.Invoke();
     }
 

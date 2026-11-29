@@ -27,6 +27,17 @@ internal sealed class CityRow : Control
     private readonly string[] _cellDayLabels = new string[CellCount];
 
     private DateTimeOffset _windowStart = DateTimeOffset.MinValue;
+
+    // Rendered strip: rebuilt only when the window, size or theme changes.
+    private Bitmap? _timeline;
+    private int _timelineW;
+    private int _timelineH;
+    private long _timelineWindow;
+    private int _timelineTheme = -1;
+
+    // Measured once per abbreviation instead of on every paint.
+    private string _abbrMeasured = "";
+    private int _abbrPillW;
     private bool _hover;
     private bool _hoverHandle;
     private bool _hoverClose;
@@ -43,10 +54,17 @@ internal sealed class CityRow : Control
     public string AbbrText { get; set; } = "";
 
     public bool IsOrigin { get; set; }
+
+    /// <summary>Hour cell that is lit up. Set by the view from the instant — never from the glide.</summary>
     public int SelectedIndex { get; set; }
 
     public event Action<CityRow>? RemoveRequested;
-    public event Action<CityRow, int>? TimePicked;
+
+    /// <summary>(row, hour index, x of the pointer inside the row) while the button is down.</summary>
+    public event Action<CityRow, int, int>? TimePicked;
+
+    /// <summary>Raised when the button comes up after a timeline drag.</summary>
+    public event Action<CityRow>? TimeDragEnded;
     public event Action<CityRow>? ReorderStarted;
     public event Action<CityRow, int>? ReorderMoved;
     public event Action<CityRow>? ReorderEnded;
@@ -83,26 +101,35 @@ internal sealed class CityRow : Control
     /// <summary>True while this row is being dragged: its slice would follow the cursor.</summary>
     public bool TimeFrameHidden { get; set; }
 
-    /// <summary>
-    /// Horizontal band of the frame around the viewed hour. Rows and list share this, so every
-    /// segment lines up into one rectangle. <paramref name="top"/>/<paramref name="height"/> are
-    /// the vertical slice this piece covers; a 1 px inset keeps the 2 px stroke from being
-    /// clipped at the viewport edges.
-    /// </summary>
-    public static RectangleF FrameRect(int containerWidth, int selectedIndex, float top, float height)
+    /// <summary>Left edge of the frame in list coordinates. The view animates it; rows only draw it.</summary>
+    public float FrameX { get; set; }
+
+    /// <summary>Width in logical px of one hour cell of the timeline.</summary>
+    public static float TimelineCellWidth(int containerWidth)
     {
         int left = Theme.S(TimelineX);
         int timelineW = Math.Max(Theme.S(120), containerWidth - left - Theme.S(14));
-        float cellW = timelineW / 24f;
-        float x = left + (Math.Clamp(selectedIndex, 0, 23) * cellW);
-
-        float inset = Theme.SF(4f);
-        return new RectangleF(
-            x - inset,
-            top + 1f,
-            cellW + (inset * 2f),
-            MathF.Max(0f, height - 2f));
+        return timelineW / 24f;
     }
+
+    /// <summary>Breathing room between the frame and the hour cell it wraps.</summary>
+    public static float FrameInset => Theme.SF(4f);
+
+    /// <summary>Where the frame rests when showing the given hour — the animation's target.</summary>
+    public static float FrameLeft(int containerWidth, int selectedIndex)
+        => Theme.S(TimelineX)
+           + (Math.Clamp(selectedIndex, 0, 23) * TimelineCellWidth(containerWidth))
+           - FrameInset;
+
+    public static float FrameWidth(int containerWidth) => TimelineCellWidth(containerWidth) + (FrameInset * 2f);
+
+    /// <summary>
+    /// The frame's rectangle for a given left edge. <paramref name="top"/>/<paramref name="height"/>
+    /// are the vertical slice this piece covers; a 1 px inset keeps the 2 px stroke from being
+    /// clipped at the viewport edges.
+    /// </summary>
+    public static RectangleF FrameRectAt(float left, int containerWidth, float top, float height)
+        => new(left, top + 1f, FrameWidth(containerWidth), MathF.Max(0f, height - 2f));
 
     /// <summary>
     /// Frame outline cut into slices: the top and/or bottom end gets the rounded cap, and the
@@ -263,6 +290,7 @@ internal sealed class CityRow : Control
         {
             _draggingTime = false;
             Capture = false;
+            TimeDragEnded?.Invoke(this);
             return;
         }
 
@@ -289,7 +317,7 @@ internal sealed class CityRow : Control
         float cellW = area.Width / (float)CellCount;
         int index = (int)Math.Floor((x - area.Left) / cellW);
         index = Math.Clamp(index, 0, CellCount - 1);
-        TimePicked?.Invoke(this, index);
+        TimePicked?.Invoke(this, index, x);
     }
 
     // ---------------------------------------------------------------- paint
@@ -300,9 +328,11 @@ internal sealed class CityRow : Control
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.Clear(Theme.Surface);
 
+        var clip = e.ClipRectangle;
+
         int pad = Theme.S(6);
         var body = new Rectangle(pad, Theme.S(3), Width - (pad * 2), Height - Theme.S(6));
-        if (IsOrigin || _hover)
+        if ((IsOrigin || _hover) && body.IntersectsWith(clip))
         {
             using var path = Theme.RoundedRect(body, Theme.SF(7));
             using var fill = new SolidBrush(IsOrigin ? Theme.RowSelected : Theme.SurfaceHover);
@@ -314,11 +344,13 @@ internal sealed class CityRow : Control
             }
         }
 
-        PaintHandle(g);
-        PaintClose(g);
-        PaintText(g);
-        PaintTimeline(g);
-        PaintTimeFrame(g);
+        // Clip-aware from here on: a frame tick only repaints the strip it moved across, so the
+        // text columns, the handle and the cells that did not move must not be drawn at all.
+        if (clip.IntersectsWith(HandleRect)) PaintHandle(g);
+        if (clip.IntersectsWith(CloseRect)) PaintClose(g);
+        if (clip.Left <= Theme.S(TimelineX)) PaintText(g);
+        PaintTimeline(g, clip);
+        PaintTimeFrame(g, clip);
     }
 
     /// <summary>
@@ -326,7 +358,7 @@ internal sealed class CityRow : Control
     /// rectangle that falls inside this row is drawn, and the caps are rounded exactly where the
     /// frame really starts and ends — the viewport edges — so segments join into one rectangle.
     /// </summary>
-    private void PaintTimeFrame(Graphics g)
+    private void PaintTimeFrame(Graphics g, Rectangle clip)
     {
         if (TimeFrameHidden) return;
 
@@ -334,10 +366,12 @@ internal sealed class CityRow : Control
         int bottom = Math.Min(Height, ViewportHeight - Bounds.Y);
         if (bottom <= top) return;
 
+        var rect = FrameRectAt(FrameX, Width, top, bottom - top);
+        if (!Rectangle.Round(rect).IntersectsWith(clip)) return;
+
         bool roundTop = Bounds.Y <= 0;
         bool roundBottom = Bounds.Y + Height >= ViewportHeight;
 
-        var rect = FrameRect(Width, SelectedIndex, top, bottom - top);
         using var path = FramePath(rect, Theme.SF(8f), roundTop, roundBottom);
         using var pen = new Pen(Theme.Accent, Theme.SF(2f));
         g.DrawPath(pen, path);
@@ -398,8 +432,15 @@ internal sealed class CityRow : Control
 
         if (AbbrText.Length > 0)
         {
-            var size = TextRenderer.MeasureText(AbbrText, Theme.AbbrFont);
-            pillW = size.Width + Theme.S(10);
+            // Measuring text is one of the pricier calls in a paint and the pill only changes
+            // when the abbreviation does — so remember the width instead of measuring 60×/s.
+            if (!string.Equals(_abbrMeasured, AbbrText, StringComparison.Ordinal))
+            {
+                _abbrMeasured = AbbrText;
+                _abbrPillW = TextRenderer.MeasureText(AbbrText, Theme.AbbrFont).Width + Theme.S(10);
+            }
+
+            pillW = _abbrPillW;
             int pillH = Theme.S(16);
             var pill = new Rectangle(cityX + cityW - pillW, nameTop + ((nameH - pillH) / 2), pillW, pillH);
 
@@ -437,10 +478,98 @@ internal sealed class CityRow : Control
         return $"{country} \u00b7 {OffsetFullText}";
     }
 
-    private void PaintTimeline(Graphics g)
+    /// <summary>
+    /// The strip (day labels + 24 cell tones) changes only when the window, the width or the theme
+    /// changes, so it is rendered once into a bitmap and blitted. The lit hour is NOT baked in —
+    /// it is the only part that moves while you drag, and rebuilding the bitmap on every step was
+    /// costing more than everything else combined.
+    /// </summary>
+    private void PaintTimeline(Graphics g, Rectangle clip)
     {
-        var area = TimelineRect;
+        var area = CacheRect;
+        if (!area.IntersectsWith(clip)) return;
+
+        EnsureTimelineCache();
+        if (_timeline is null) return;
+
+        // Blit only the part that is actually dirty: GDI+ walks the whole source otherwise, which
+        // is what made a 40 px frame tick cost as much as a full row repaint.
+        var src = Rectangle.Intersect(area, clip);
+        if (src.IsEmpty) return;
+
+        g.DrawImage(
+            _timeline,
+            new Rectangle(src.X, src.Y, src.Width, src.Height),
+            src.X - area.X,
+            src.Y - area.Y,
+            src.Width,
+            src.Height,
+            System.Drawing.GraphicsUnit.Pixel);
+
+        PaintLitCell(g, area, clip);
+    }
+
+    /// <summary>The one cell that reads as "now": drawn live, on top of the baked strip.</summary>
+    private void PaintLitCell(Graphics g, Rectangle area, Rectangle clip)
+    {
+        int hour = SelectedIndex;
         float cellW = area.Width / (float)CellCount;
+        var cell = new RectangleF(area.X + (hour * cellW) + 1f, Theme.S(18), cellW - 2f, Theme.S(32));
+        if (!Rectangle.Round(cell).IntersectsWith(clip)) return;
+
+        using (var path = Theme.RoundedRect(cell, Theme.SF(4)))
+        using (var brush = new SolidBrush(Theme.CellSelected))
+        {
+            g.FillPath(brush, path);
+        }
+
+        TextRenderer.DrawText(
+            g,
+            _cellHours[hour].ToString(CultureInfo.InvariantCulture),
+            Theme.CellFontBold,
+            Rectangle.Round(cell),
+            Theme.CellSelectedText,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+    }
+
+    private Rectangle CacheRect => new(
+        Theme.S(TimelineX),
+        0,
+        Math.Max(Theme.S(120), Width - Theme.S(TimelineX) - Theme.S(14)),
+        Theme.S(50));
+
+    private void EnsureTimelineCache()
+    {
+        var area = CacheRect;
+        if (area.Width <= 0 || area.Height <= 0) return;
+
+        if (_timeline is not null &&
+            _timelineW == area.Width && _timelineH == area.Height &&
+            _timelineWindow == _windowStart.Ticks &&
+            _timelineTheme == Theme.Version)
+        {
+            return;
+        }
+
+        _timeline?.Dispose();
+        var bmp = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var cg = Graphics.FromImage(bmp))
+        {
+            cg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            RenderTimeline(cg, area.Width);
+        }
+
+        _timeline = bmp;
+        _timelineW = area.Width;
+        _timelineH = area.Height;
+        _timelineWindow = _windowStart.Ticks;
+        _timelineTheme = Theme.Version;
+    }
+
+    /// <summary>Draws the strip into the cache bitmap, in its own coordinates.</summary>
+    private void RenderTimeline(Graphics g, int width)
+    {
+        float cellW = width / (float)CellCount;
 
         // Only label the first cell if the next midnight is not immediately on top of it.
         int firstMidnight = -1;
@@ -452,12 +581,11 @@ internal sealed class CityRow : Control
 
         for (int i = 0; i < CellCount; i++)
         {
-            float x = area.Left + (i * cellW);
-            var cell = new RectangleF(x + 1f, area.Top, cellW - 2f, area.Height);
-            bool selected = i == SelectedIndex;
+            float x = i * cellW;
+            var cell = new RectangleF(x + 1f, Theme.S(18), cellW - 2f, Theme.S(32));
 
             using (var path = Theme.RoundedRect(cell, Theme.SF(4)))
-            using (var brush = new SolidBrush(selected ? Theme.CellSelected : Tone(_cellHours[i])))
+            using (var brush = new SolidBrush(Tone(_cellHours[i])))
             {
                 g.FillPath(brush, path);
             }
@@ -465,9 +593,9 @@ internal sealed class CityRow : Control
             TextRenderer.DrawText(
                 g,
                 _cellHours[i].ToString(CultureInfo.InvariantCulture),
-                selected ? Theme.CellFontBold : Theme.CellFont,
+                Theme.CellFont,
                 Rectangle.Round(cell),
-                selected ? Theme.CellSelectedText : Theme.TimelineText,
+                Theme.TimelineText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
             if (_cellNewDay[i] && (i > 0 || drawStart))
@@ -477,6 +605,17 @@ internal sealed class CityRow : Control
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timeline?.Dispose();
+            _timeline = null;
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>Night / twilight / day tones. Three steps are enough to read the day at a glance.</summary>

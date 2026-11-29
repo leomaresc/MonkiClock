@@ -39,6 +39,26 @@ internal sealed class ConverterView : UserControl
     private int _scrollOffset;
     private Bitmap? _headerIcon;
 
+    // Frame position: it glides to the selected hour instead of jumping cell by cell.
+    private float _frameX;
+    private float _frameTarget;
+    private bool _frameInit;
+    private bool _dragging;                 // pointer down on the timeline: frame rides it 1:1
+    private const float FrameEase = 0.75f;   // fraction of the gap closed per tick
+    private const float FrameSnap = 0.35f;  // px close enough to call it arrived
+    private readonly System.Windows.Forms.Timer _frameAnim = new() { Interval = 16 };
+
+    // What the last full paint was computed from, so a tick that changes nothing can be skipped.
+    private long _paintedMinute = -1;
+    private string _paintedOrigin = "";
+    private int _paintedRows = -1;
+    private long _paintedWindow;
+
+    // One line of diagnostics per drag (only when MONKICLOCK_TRACE=1).
+    private int _statPicks;
+    private int _statFast;
+    private int _statSlow;
+
     private Rectangle _originRect;
     private Rectangle _timeRect;
     private Rectangle _nowRect;
@@ -86,6 +106,7 @@ internal sealed class ConverterView : UserControl
         _selectedDate = today;
         _dayWindowStart = today;
 
+        _frameAnim.Tick += OnFrameTick;
         _tick.Tick += (_, _) => RefreshData();
         BuildUi();
     }
@@ -148,7 +169,8 @@ internal sealed class ConverterView : UserControl
     {
         var row = new CityRow(city);
         row.RemoveRequested += r => RemoveCity(r.City);
-        row.TimePicked += (_, index) => OnTimePicked(index);
+        row.TimePicked += (_, index, localX) => OnTimePicked(index, localX);
+        row.TimeDragEnded += _ => OnTimeDragEnded();
         row.ReorderStarted += OnReorderStarted;
         row.ReorderMoved += OnReorderMoved;
         row.ReorderEnded += _ => OnReorderEnded();
@@ -284,6 +306,12 @@ internal sealed class ConverterView : UserControl
 
         _listPanel.Bounds = new Rectangle(0, ListTop, w, ViewportH);
 
+        // A resize is a discrete event: the frame moves with the columns instead of gliding.
+        _frameTarget = FrameTarget();
+        _frameX = _frameTarget;
+        _frameInit = true;
+        ApplyFrameX();
+
         int barW = Theme.S(8);
         _scrollBar.Bounds = new Rectangle(w - barW - Theme.S(2), 0, barW, ViewportH);
 
@@ -374,6 +402,22 @@ internal sealed class ConverterView : UserControl
             Diag.Trace($"RefreshData: filas desfasadas hdr={_timeText} row0={_rows[0].TimeText} sel={_selectedIndex}");
 
         var instant = Instant();
+
+        // Fast path. What the rows show is a pure function of the minute, the origin, the row set
+        // and the anchor day — when none of those moved, there are no strings to rebuild and no
+        // rows to repaint; only the frame can have travelled, which is handled on its own. This is
+        // what a drag spends most of its time doing (many moves inside the same hour).
+        if (MinuteStamp(instant) == _paintedMinute
+            && _originTz == _paintedOrigin
+            && _rows.Count == _paintedRows
+            && WindowStart().Ticks == _paintedWindow)
+        {
+            UpdateFramePosition(flushBand: true);
+            _statFast++;
+            return;
+        }
+
+        _statSlow++;
         var originLocal = TimeConverter.InZone(instant, _originTz);
 
         if (_live)
@@ -426,12 +470,120 @@ internal sealed class ConverterView : UserControl
         if (!_editing) _timeText = TimeConverter.FormatTime(originLocal);
         _dateText = TimeConverter.FormatWeekdayDate(originLocal);
 
+        _paintedMinute = MinuteStamp(instant);
+        _paintedOrigin = _originTz;
+        _paintedRows = _rows.Count;
+        _paintedWindow = start.Ticks;
+
+        // Frame first: the paints below must show it already where it belongs. No band flush here,
+        // the full row repaint that follows covers everything it would have touched.
+        UpdateFramePosition(flushBand: false);
+
         // Paint now instead of waiting for the queue: while the pointer is flying across the
         // timeline, input messages outrank WM_PAINT, so rows that repaint a beat apart show
-        // different hours and the frame looks broken. Flushing here keeps them in lockstep.
+        // different hours and the frame looks broken. Each surface is invalidated once above and
+        // then flushed exactly once here — invalidating them again afterwards would queue a
+        // second WM_PAINT for every row on top of this one.
+        // Only the header carries state that changed (time, date, "Ahora"): the day strip and the
+        // footer are layout, so repainting the whole view on every step was pure waste.
+        Invalidate(new Rectangle(0, 0, Width, HeaderH));
         for (int i = 0; i < texts.Count; i++) texts[i].Row.Update();
-        Invalidate(true);
         Update();
+    }
+
+    /// <summary>Minute resolution: the texts only ever change on a minute boundary.</summary>
+    private static long MinuteStamp(DateTimeOffset t) => t.UtcTicks / TimeSpan.TicksPerMinute;
+
+    private float FrameTarget() => CityRow.FrameLeft(_listPanel.Width, _selectedIndex);
+
+    /// <summary>Hands the current frame position to every row (they paint it themselves).</summary>
+    private void ApplyFrameX()
+    {
+        for (int i = 0; i < _rows.Count; i++) _rows[i].FrameX = _frameX;
+    }
+
+    private void EnsureFrameAnim()
+    {
+        if (!_frameInit || _frameAnim.Enabled) return;
+        if (MathF.Abs(_frameTarget - _frameX) >= FrameSnap) _frameAnim.Start();
+    }
+
+    /// <summary>
+    /// Decides where the frame belongs and puts it there: on the pointer while the button is down
+    /// (1:1, never eased — easing under the finger reads as lag), otherwise resting on the lit
+    /// hour and gliding towards it. <paramref name="flushBand"/> paints the move straight away;
+    /// the full-repaint path passes false because its repaint covers the whole row anyway.
+    /// </summary>
+    private void UpdateFramePosition(bool flushBand)
+    {
+        if (!_dragging) _frameTarget = FrameTarget();
+
+        if (!_frameInit)
+        {
+            // First placement (panel just opened): never glide in from hour 0.
+            _frameX = _frameTarget;
+            _frameInit = true;
+            ApplyFrameX();
+            return;
+        }
+
+        float gap = _frameTarget - _frameX;
+
+        if (MathF.Abs(gap) >= FrameSnap && !_dragging)
+        {
+            EnsureFrameAnim(); // a real jump: sweep across instead of teleporting
+            return;
+        }
+
+        if (MathF.Abs(gap) < 0.001f) return;
+
+        _frameAnim.Stop();
+        float from = _frameX;
+        _frameX = _frameTarget;
+        ApplyFrameX();
+        if (flushBand) InvalidateFrameBand(from, _frameX, flush: true);
+    }
+
+    /// <summary>
+    /// Eases the frame towards its hour. Exponential smoothing reads as a smooth slide at any
+    /// speed: small steps glide over a few ticks, big jumps sweep across in a fraction of a second.
+    /// </summary>
+    private void OnFrameTick(object? sender, EventArgs e)
+    {
+        float dx = _frameTarget - _frameX;
+        if (MathF.Abs(dx) < FrameSnap)
+        {
+            _frameX = _frameTarget;
+            _frameAnim.Stop();
+            ApplyFrameX();
+            InvalidateFrameBand(_frameX, _frameX, flush: true);
+            return;
+        }
+
+        float from = _frameX;
+        _frameX += dx * FrameEase;
+        ApplyFrameX();
+        InvalidateFrameBand(from, _frameX, flush: true);
+    }
+
+    /// <summary>Repaints only the horizontal strip the frame travelled across, not the whole rows.</summary>
+    private void InvalidateFrameBand(float from, float to, bool flush)
+    {
+        float w = CityRow.FrameWidth(_listPanel.Width);
+        int left = (int)MathF.Floor(MathF.Min(from, to) - 2f);
+        int right = (int)MathF.Ceiling(MathF.Max(from, to) + w + 2f);
+        int width = Math.Max(1, right - left);
+        var band = new Rectangle(left, 0, width, _listPanel.Height);
+
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            var row = _rows[i];
+            row.Invalidate(new Rectangle(left, 0, width, row.Height));
+            if (flush) row.Update();
+        }
+
+        _listPanel.Invalidate(band);
+        if (flush) _listPanel.Update();
     }
 
     private void SetTimeText(string text)
@@ -534,15 +686,36 @@ internal sealed class ConverterView : UserControl
 
     // ---------------------------------------------------------------- actions
 
-    private void OnTimePicked(int index)
+    private void OnTimePicked(int index, int localX)
     {
+        _statPicks++;
         var instant = WindowStart().AddHours(index);
         var local = TimeConverter.InZone(instant, _originTz);
 
         _fixedTime = local.TimeOfDay;
         _live = false;
         _tick.Stop();
+
+        // While the button is down the frame follows the pointer itself, not the cell: that is
+        // what makes a drag feel continuous instead of stepping 27 px at a time.
+        _dragging = true;
+        float frameW = CityRow.FrameWidth(_listPanel.Width);
+        float minX = Theme.S(CityRow.TimelineX) - CityRow.FrameInset;
+        float maxX = minX + (23f * CityRow.TimelineCellWidth(_listPanel.Width));
+        _frameTarget = Math.Clamp(localX - (frameW / 2f), minX, maxX);
+
         RefreshData();
+    }
+
+    private void OnTimeDragEnded()
+    {
+        _dragging = false;
+        UpdateFramePosition(flushBand: true); // snap the last few px onto the cell, eased
+
+        Diag.Trace($"arrastre: picks={_statPicks} rapido={_statFast} lento={_statSlow}");
+        _statPicks = 0;
+        _statFast = 0;
+        _statSlow = 0;
     }
 
     private void SelectDate(DateOnly date)
@@ -648,21 +821,27 @@ internal sealed class ConverterView : UserControl
     {
         var g = e.Graphics;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var clip = e.ClipRectangle;
 
         using (var bg = new SolidBrush(Theme.Surface))
             g.FillRectangle(bg, ClientRectangle);
 
-        using (var headerBg = new SolidBrush(Theme.HeaderSurface))
-            g.FillRectangle(headerBg, 0, 0, Width, ListTop);
+        var headerBand = new Rectangle(0, 0, Width, HeaderH);
+        var stripBand = new Rectangle(0, HeaderH, Width, DayStripH);
+        var footerBand = new Rectangle(0, FooterTop, Width, FooterH);
 
-        PaintHeader(g);
-        PaintDayStrip(g);
-        PaintFooter(g);
+        using (var headerBg = new SolidBrush(Theme.HeaderSurface))
+            g.FillRectangle(headerBg, 0, 0, Width, ListTop); // the clip already limits this
+
+        // Clip-aware: a step that only changed the clock must not redraw seven day chips.
+        if (clip.IntersectsWith(headerBand)) PaintHeader(g);
+        if (clip.IntersectsWith(stripBand)) PaintDayStrip(g);
+        if (clip.IntersectsWith(footerBand)) PaintFooter(g);
 
         using var divider = new Pen(Theme.Divider, 1f);
-        g.DrawLine(divider, 0, HeaderH, Width, HeaderH);
-        g.DrawLine(divider, 0, ListTop, Width, ListTop);
-        g.DrawLine(divider, 0, FooterTop, Width, FooterTop);
+        if (clip.Top <= HeaderH && clip.Bottom >= HeaderH) g.DrawLine(divider, 0, HeaderH, Width, HeaderH);
+        if (clip.Top <= ListTop && clip.Bottom >= ListTop) g.DrawLine(divider, 0, ListTop, Width, ListTop);
+        if (clip.Top <= FooterTop && clip.Bottom >= FooterTop) g.DrawLine(divider, 0, FooterTop, Width, FooterTop);
     }
 
     /// <summary>
@@ -671,7 +850,7 @@ internal sealed class ConverterView : UserControl
     /// </summary>
     private void PaintFrameBackdrop(Graphics g)
     {
-        var rect = CityRow.FrameRect(_listPanel.Width, _selectedIndex, 0f, _listPanel.Height);
+        var rect = CityRow.FrameRectAt(_frameX, _listPanel.Width, 0f, _listPanel.Height);
         using var path = CityRow.FramePath(rect, Theme.SF(8f), roundTop: true, roundBottom: true);
         using var pen = new Pen(Theme.Accent, Theme.SF(2f));
         g.DrawPath(pen, path);
@@ -1043,6 +1222,8 @@ internal sealed class ConverterView : UserControl
         {
             _tick.Stop();
             _tick.Dispose();
+            _frameAnim.Stop();
+            _frameAnim.Dispose();
             _headerIcon?.Dispose();
             _headerIcon = null;
         }
