@@ -28,6 +28,52 @@ internal static class AppIcons
 {
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
+    /// <summary>Where <c>&lt;ApplicationIcon&gt;</c> is also embedded (see the csproj).</summary>
+    private const string IconResource = "MonkiClock.ico";
+
+    private static Icon? _appIcon;
+    private static MemoryStream? _iconData;
+
+    /// <summary>
+    /// The monkey, for the window chrome. Loaded once from the embedded .ico and kept alive for
+    /// the process — WinForms keeps a reference to the icon and may outlive any single form, so
+    /// this one is never disposed. Falls back to the clock we draw if the resource is missing.
+    /// </summary>
+    public static Icon AppIcon()
+    {
+        if (_appIcon is not null) return _appIcon;
+
+        try
+        {
+            var stream = typeof(AppIcons).Assembly.GetManifestResourceStream(IconResource);
+            if (stream is not null)
+            {
+                using (stream)
+                {
+                    var data = new MemoryStream();
+                    stream.CopyTo(data);
+                    data.Position = 0; // CopyTo leaves the cursor at the end
+                    _iconData = data;
+                    _appIcon = new Icon(_iconData); // picks the largest entry; Windows scales it
+                }
+            }
+        }
+        catch
+        {
+            _appIcon = null;
+        }
+
+        if (_appIcon is null)
+        {
+            // Defensive path: one process-lifetime handle beats a form with no icon at all.
+            var bmp = ClockColor(64);
+            _appIcon = Icon.FromHandle(bmp.GetHicon());
+            bmp.Dispose();
+        }
+
+        return _appIcon;
+    }
+
     /// <summary>True when the taskbar is drawn on a light background, so the glyph must be dark.</summary>
     private static bool TaskbarIsLight()
     {

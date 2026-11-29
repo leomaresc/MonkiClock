@@ -72,6 +72,9 @@ sin cerrar el panel.
 - **Cuatro temas.** Automático (sigue a Windows), claro, oscuro y pastel. Se cambian desde
   el botón **Tema** de la cabecera o desde el menú de la bandeja, y se aplican al instante
   sin cerrar el panel.
+- **Elegir si arranca con Windows.** El pie del panel lleva el interruptor
+  **Arrancar con Windows**, que lee y escribe la clave `Run` real (el menú de la bandeja
+  hace lo mismo y se marca al abrirse, así que nunca mienten entre sí).
 - **Panel o ventana.** Clic izquierdo / `Alt + Shift + T` abre el panel de bandeja;
   clic derecho → **Abrir** levanta una ventana normal, redimensionable, con barra de título.
 - **Atajo global.** `Alt + Shift + T` abre/cierra el panel desde cualquier parte.
@@ -108,6 +111,10 @@ UI/
   ThemePicker.cs      elige el tema y lo aplica en caliente
   MenuTheme.cs, FlagPainter.cs, AppIcons.cs, ...
 ```
+
+Alrededor: `assets\` (el icono, `MonkiClock.ico`, y su origen), `packaging\` (el `.iss` de
+Inno, `LEEME.txt`, los `.cmd` portátiles) y `tools\` (`make-portable`, `make-release`,
+`make-icon`).
 
 Puntos clave del diseño:
 
@@ -307,6 +314,7 @@ instalador: es el archivo que la app descarga desde el último release.
 | Cambiar el origen | Clic derecho en una fila → **Usar como origen**, o menú del campo de origen |
 | Reordenar filas | Arrastrar el asa de la fila |
 | Cambiar de tema | Botón **Tema** de la cabecera, o clic derecho en el icono → **Tema** |
+| Arrancar con Windows | Interruptor del pie del panel, o menú del icono → **Iniciar con Windows** |
 | Buscar actualizaciones | Clic derecho en el icono → **Buscar actualizaciones…** |
 | Instalar una versión nueva | Clic derecho → **Actualizar a X.Y.Z…**, o clic en el aviso |
 | Quitar una ciudad | La **×** de la fila, o clic derecho → **Quitar de la lista** |
@@ -338,6 +346,11 @@ App personal, terminada y en uso. No hay roadmap.
 - Mover la carpeta después de instalar invalida la ruta del inicio automático (hay que
   re-ejecutar `Instalar.cmd`).
 - Sólo Windows (usa WinForms y las zonas horarias del sistema).
+
+**Créditos:** el icono es la carita de mono de
+[Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (Apache 2.0), regenerable con
+`tools\make-icon.ps1` — detalles en `assets\CREDITS.txt`. El instalador usa
+[Inno Setup](https://jrsoftware.org/isinfo.php) (freeware).
 
 ---
 

@@ -12,9 +12,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Shown in the tray menu, the window title and compared against GitHub releases. -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>MonkiClock</Product>
     <Company>MonkiClock</Company>
+
+    <!-- The monkey: icon of the .exe, which shortcuts and the installer inherit. -->
+    <ApplicationIcon>assets\MonkiClock.ico</ApplicationIcon>
 
     <!-- Per-monitor DPI awareness for crisp Fluent rendering -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -51,6 +54,11 @@
       This package supplies the ComWrappers implementation; we register it in Program.Main.
     -->
     <PackageReference Include="WinFormsComInterop" Version="0.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same monkey as ApplicationIcon, embedded so the window title bar can draw it. -->
+    <EmbeddedResource Include="assets\MonkiClock.ico" LogicalName="MonkiClock.ico" />
   </ItemGroup>
 
 </Project>

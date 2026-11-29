@@ -51,4 +51,16 @@ public static class AutoStart
             return false;
         }
     }
+
+    /// <summary>
+    /// The one place that changes the preference: keeps the registry, the in-memory setting and
+    /// settings.json in step. The tray menu and the panel's footer both go through here.
+    /// </summary>
+    public static bool SetEnabled(AppSettings settings, bool enabled)
+    {
+        settings.StartWithWindows = enabled;
+        var ok = Apply(enabled);
+        SettingsStore.Save(settings);
+        return ok;
+    }
 }

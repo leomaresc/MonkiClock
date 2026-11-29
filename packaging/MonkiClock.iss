@@ -39,6 +39,8 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
+; El mono también en el propio instalador.
+SetupIconFile=..\assets\MonkiClock.ico
 ; Si la app sigue viva al actualizar, la cerramos: sólo copiamos ficheros en silencio.
 CloseApplications=yes
 RestartApplications=no

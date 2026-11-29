@@ -44,6 +44,9 @@ Cómo se usa
   siempre se ve, aunque cambies de fila o desplaces la lista.
 - "Tema" (cabecera) o clic derecho en el icono -> "Tema" cambia entre
   automático, claro, oscuro y pastel.
+- En el pie del panel está el interruptor "Arrancar con Windows":
+  ahí decides si quieres que arranque sola con Windows (también está
+  en el menú del icono).
 - Escribe una hora en el campo de arriba para verla convertida en todas
   las ciudades. El botón "Ahora" vuelve a la hora real.
 - Arrastra el asa (⋮) de una fila para cambiar su orden; la "x" la quita.

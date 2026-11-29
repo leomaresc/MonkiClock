@@ -14,8 +14,9 @@ internal sealed class ConverterView : UserControl
     private const int NowW = 66;
     private const int ThemeBtnW = 68;
     private const int DateW = 170;
+    private const int StartupW = 168;
 
-    private enum Hot { None, Origin, Time, Now, Theme, PrevDay, NextDay, Add, Chip }
+    private enum Hot { None, Origin, Time, Now, Theme, PrevDay, NextDay, Startup, Add, Chip }
 
     private readonly AppSettings _settings;
     private readonly List<CityZone> _cities;
@@ -66,6 +67,7 @@ internal sealed class ConverterView : UserControl
     private Rectangle _prevDayRect;
     private Rectangle _nextDayRect;
     private Rectangle _dateLabelRect;
+    private Rectangle _startupRect;
     private int _selectedIndex;
     private readonly List<(Rectangle Rect, DateOnly Date)> _dayChips = new();
 
@@ -278,6 +280,13 @@ internal sealed class ConverterView : UserControl
             Theme.S(ThemeBtnW),
             Theme.S(26));
         _dateLabelRect = new Rectangle(_themeRect.Right + Theme.S(8), 0, Theme.S(DateW), HeaderH);
+
+        // "Start with Windows" lives in the footer, on the empty right-hand side.
+        _startupRect = new Rectangle(
+            w - pad - Theme.S(StartupW),
+            FooterTop + ((FooterH - Theme.S(24)) / 2),
+            Theme.S(StartupW),
+            Theme.S(24));
 
         int chipH = Theme.S(26);
         int chipTop = HeaderH + ((DayStripH - chipH) / 2);
@@ -1065,9 +1074,65 @@ internal sealed class ConverterView : UserControl
         g.DrawLine(pen, plusX - Theme.S(7), plusY, plusX + Theme.S(7), plusY);
         g.DrawLine(pen, plusX, plusY - Theme.S(7), plusX, plusY + Theme.S(7));
 
-        var addText = new Rectangle(plusX + Theme.S(16), FooterTop, Width - plusX - Theme.S(30), FooterH);
+        var addText = new Rectangle(plusX + Theme.S(16), FooterTop, _startupRect.Left - (plusX + Theme.S(16)) - Theme.S(8), FooterH);
         TextRenderer.DrawText(g, "Agregar ciudad o zona horaria", Theme.FooterFont, addText, Theme.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        PaintStartupToggle(g);
+    }
+
+    /// <summary>
+    /// "Arrancar con Windows" in the footer: the in-app, post-install answer to the installer's
+    /// checkbox. Reads the registry every paint, so it cannot drift from what Windows will do.
+    /// </summary>
+    private void PaintStartupToggle(Graphics g)
+    {
+        bool on = AutoStart.IsEnabled();
+        bool hot = _hot == Hot.Startup;
+
+        int box = Theme.S(16);
+        var check = new Rectangle(
+            _startupRect.Left,
+            _startupRect.Top + ((_startupRect.Height - box) / 2),
+            box,
+            box);
+
+        using (var path = Theme.RoundedRect(check, Theme.SF(4)))
+        {
+            using var fill = new SolidBrush(on ? Theme.Accent : Theme.InputSurface);
+            g.FillPath(fill, path);
+            using var stroke = new Pen(on ? Theme.Accent : Theme.InputBorder, 1f);
+            g.DrawPath(stroke, path);
+        }
+
+        if (on)
+        {
+            using var tick = new Pen(Theme.TextOnAccent, Theme.SF(1.8f))
+            {
+                StartCap = System.Drawing.Drawing2D.LineCap.Round,
+                EndCap = System.Drawing.Drawing2D.LineCap.Round,
+            };
+            g.DrawLine(tick, check.Left + (box * 0.24f), check.Top + (box * 0.52f), check.Left + (box * 0.44f), check.Top + (box * 0.74f));
+            g.DrawLine(tick, check.Left + (box * 0.44f), check.Top + (box * 0.74f), check.Left + (box * 0.78f), check.Top + (box * 0.28f));
+        }
+
+        var label = new Rectangle(
+            check.Right + Theme.S(8),
+            _startupRect.Top,
+            _startupRect.Width - box - Theme.S(8),
+            _startupRect.Height);
+
+        TextRenderer.DrawText(g, "Arrancar con Windows", Theme.FooterFont, label,
+            hot ? Theme.Accent : Theme.TextPrimary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+
+    private void ToggleStartup()
+    {
+        var enabled = !AutoStart.IsEnabled();
+        var ok = AutoStart.SetEnabled(_settings, enabled);
+        Diag.Trace($"ToggleStartup: {enabled} -> {ok} (ahora {AutoStart.IsEnabled()})");
+        Invalidate(new Rectangle(0, FooterTop, Width, FooterH));
     }
 
     // ---------------------------------------------------------------- input
@@ -1102,6 +1167,7 @@ internal sealed class ConverterView : UserControl
         else if (_themeRect.Contains(p)) hot = Hot.Theme;
         else if (_prevDayRect.Contains(p)) hot = Hot.PrevDay;
         else if (_nextDayRect.Contains(p)) hot = Hot.NextDay;
+        else if (_startupRect.Contains(p)) hot = Hot.Startup;
         else if (p.Y >= FooterTop) hot = Hot.Add;
         else
         {
@@ -1147,7 +1213,12 @@ internal sealed class ConverterView : UserControl
         if (_themeRect.Contains(e.Location)) { ShowThemeMenu(); return; }
         if (_prevDayRect.Contains(e.Location)) { ShiftDays(-7); return; }
         if (_nextDayRect.Contains(e.Location)) { ShiftDays(7); return; }
-        if (e.Y >= FooterTop && e.Y < FooterTop + FooterH) { ShowAddMenu(e.Location); return; }
+        if (_startupRect.Contains(e.Location)) { ToggleStartup(); return; }
+        if (e.Y >= FooterTop && e.Y < FooterTop + FooterH && e.X < _startupRect.Left)
+        {
+            ShowAddMenu(e.Location);
+            return;
+        }
 
         for (int i = 0; i < _dayChips.Count; i++)
         {

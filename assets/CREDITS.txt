@@ -1,0 +1,17 @@
+Icono de la app
+==============
+
+MonkiClock.ico (icono del .exe, del instalador y de los accesos directos) se genera a
+partir de la carita de mono de Noto Color Emoji:
+
+  https://github.com/googlefonts/noto-emoji   (carpeta 2D/png)
+  Licensed under the Apache License, Version 2.0 — see https://www.apache.org/licenses/LICENSE-2.0
+
+Fuentes en esta carpeta:
+  monkey-512.png   imagen original descargada del reposorio (usada por make-icon.ps1)
+  monkey-128.png   copia de 128 px, por si no hay red
+  monkey-72.png    copia de 72 px, por si no hay red
+
+Para regenerar el icono (16, 24, 32, 48, 64 y 128 px):
+
+  powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1

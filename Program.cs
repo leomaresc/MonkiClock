@@ -299,13 +299,11 @@ internal static class Program
         menu.Items.Add(ThemePicker.Submenu(settings));
 
         var startup = new ToolStripMenuItem("Iniciar con Windows") { CheckOnClick = true, Checked = settings.StartWithWindows };
-        startup.CheckedChanged += (_, _) =>
-        {
-            settings.StartWithWindows = startup.Checked;
-            AutoStart.Apply(settings.StartWithWindows);
-            SettingsStore.Save(settings);
-        };
+        startup.CheckedChanged += (_, _) => AutoStart.SetEnabled(settings, startup.Checked);
         menu.Items.Add(startup);
+
+        // The panel's footer can toggle it too, so the tick must be read when the menu opens.
+        menu.Opening += (_, _) => startup.Checked = settings.StartWithWindows;
 
         var hotkey = new ToolStripMenuItem("Atajo: Alt + Shift + T") { Enabled = false };
         menu.Items.Add(hotkey);

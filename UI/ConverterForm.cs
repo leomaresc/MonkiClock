@@ -30,7 +30,6 @@ internal sealed class ConverterForm : Form, IMessageFilter
     private readonly bool _isPopup;
 
     private ConverterView? _view;
-    private OwnedIcon? _windowIcon;
     private bool _themeHooked;
 
     public ConverterMode Mode => _isPopup ? ConverterMode.Popup : ConverterMode.Window;
@@ -127,8 +126,8 @@ internal sealed class ConverterForm : Form, IMessageFilter
         }
         else
         {
-            _windowIcon = new OwnedIcon(AppIcons.ClockColor(32));
-            Icon = _windowIcon.Icon;
+            // The monkey; it does not depend on the theme, so it is set once.
+            Icon = AppIcons.AppIcon();
             ClientSize = new Size(Theme.S(Theme.WideWidth), Theme.S(600));
             MinimumSize = new Size(Theme.S(Theme.MinWidth), Theme.S(430));
 
@@ -165,14 +164,7 @@ internal sealed class ConverterForm : Form, IMessageFilter
         BackColor = Theme.Surface;
         _view?.ReloadTheme();
 
-        _windowIcon?.Dispose();
-        _windowIcon = null;
-        if (!_isPopup)
-        {
-            _windowIcon = new OwnedIcon(AppIcons.ClockColor(32));
-            Icon = _windowIcon.Icon;
-            ApplyTitleBarTheme();
-        }
+        if (!_isPopup) ApplyTitleBarTheme();
 
         Invalidate(true);
     }
@@ -275,8 +267,6 @@ internal sealed class ConverterForm : Form, IMessageFilter
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         Application.RemoveMessageFilter(this);
-        _windowIcon?.Dispose();
-        _windowIcon = null;
         base.OnFormClosed(e);
     }
 }
