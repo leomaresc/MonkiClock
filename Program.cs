@@ -16,7 +16,7 @@ internal static class Program
         // Without this the app throws on WM_GETOBJECT, on focusing the time box, and on caret moves.
         ComWrappers.RegisterForMarshalling(WinFormsComInterop.WinFormsComWrappers.Instance);
 
-        Theme.ApplySystemTheme();
+        Theme.Reapply();
 
         // Setup modes, invoked by Instalar.cmd / Desinstalar.cmd. These run before the single-instance
         // check on purpose: registering or removing autostart is not "a second copy opening the panel".
@@ -42,6 +42,7 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Diag.Log("UnhandledException", e.ExceptionObject as Exception);
 
         var settings = SettingsStore.Load();
+        Theme.Apply(settings.Theme);
 
         // The registry is what actually starts the app, so treat it as the source of truth: a lost or
         // quarantined settings file must not silently disable the autostart Instalar.cmd set up.
@@ -165,6 +166,8 @@ internal static class Program
         menu.Items.Add(panel);
 
         menu.Items.Add(new ToolStripSeparator());
+
+        menu.Items.Add(ThemePicker.Submenu(settings));
 
         var startup = new ToolStripMenuItem("Iniciar con Windows") { CheckOnClick = true, Checked = settings.StartWithWindows };
         startup.CheckedChanged += (_, _) =>

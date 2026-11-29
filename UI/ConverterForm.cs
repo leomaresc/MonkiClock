@@ -31,6 +31,7 @@ internal sealed class ConverterForm : Form, IMessageFilter
 
     private ConverterView? _view;
     private OwnedIcon? _windowIcon;
+    private bool _themeHooked;
 
     public ConverterMode Mode => _isPopup ? ConverterMode.Popup : ConverterMode.Window;
 
@@ -94,9 +95,23 @@ internal sealed class ConverterForm : Form, IMessageFilter
         base.OnHandleCreated(e);
 
         // Re-read DPI and the system theme per open: the panel may appear on a different monitor,
-        // or the user may have switched between light and dark since last time.
+        // or the user may have picked another theme since last time.
         Theme.Scale = DeviceDpi / 96f;
-        Theme.ApplySystemTheme();
+        if (!_themeHooked)
+        {
+            _themeHooked = true;
+            Theme.Changed += OnThemeChanged;
+
+            // Covers both paths: a normal close and a bare Dispose() never raise the same event.
+            Disposed += (_, _) =>
+            {
+                if (!_themeHooked) return;
+                _themeHooked = false;
+                Theme.Changed -= OnThemeChanged;
+            };
+        }
+
+        Theme.Reapply();
 
         if (_view is not null) return;
 
@@ -140,6 +155,28 @@ internal sealed class ConverterForm : Form, IMessageFilter
         }
     }
 
+    /// <summary>Theme picked in the menu (or by Windows): repaint everything in place.</summary>
+    private void OnThemeChanged() => Restyle();
+
+    private void Restyle()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+
+        BackColor = Theme.Surface;
+        _view?.ReloadTheme();
+
+        _windowIcon?.Dispose();
+        _windowIcon = null;
+        if (!_isPopup)
+        {
+            _windowIcon = new OwnedIcon(AppIcons.ClockColor(32));
+            Icon = _windowIcon.Icon;
+            ApplyTitleBarTheme();
+        }
+
+        Invalidate(true);
+    }
+
     private static int PopupWidth()
     {
         int logical = (int)(Screen.PrimaryScreen!.WorkingArea.Width / Theme.Scale) - 16;
@@ -178,20 +215,9 @@ internal sealed class ConverterForm : Form, IMessageFilter
     {
         if (m.Msg == WM_SETTINGCHANGE)
         {
-            // System theme switched while we are open: restyle in place.
-            Theme.ApplySystemTheme();
-            BackColor = Theme.Surface;
-            _view?.ReloadTheme();
-            _windowIcon?.Dispose();
-            _windowIcon = null;
-            if (!_isPopup)
-            {
-                _windowIcon = new OwnedIcon(AppIcons.ClockColor(32));
-                Icon = _windowIcon.Icon;
-                ApplyTitleBarTheme();
-            }
-
-            Invalidate(true);
+            // System theme switched while we are open: re-resolve and restyle in place.
+            Theme.Reapply();
+            Restyle();
         }
 
         base.WndProc(ref m);

@@ -110,48 +110,116 @@ internal static class Theme
         Glyph = Color.FromArgb(255, 201, 201, 201),
     };
 
+    /// <summary>
+    /// Pastel, Hello-Kitty flavoured: milk-white surfaces, bow pink for the accent, and a soft
+    /// blue for night cells so day/night still reads at a glance.
+    /// </summary>
+    private static readonly Palette PastelPalette = new()
+    {
+        Surface = Color.FromArgb(255, 255, 246, 250),
+        HeaderSurface = Color.FromArgb(255, 255, 235, 244),
+        SurfaceHover = Color.FromArgb(255, 255, 227, 238),
+        SurfacePressed = Color.FromArgb(255, 255, 216, 231),
+        RowSelected = Color.FromArgb(255, 255, 220, 235),
+        RowSelectedBorder = Color.FromArgb(255, 255, 187, 214),
+        Divider = Color.FromArgb(255, 255, 220, 231),
+        InputSurface = Color.FromArgb(255, 255, 255, 255),
+        InputBorder = Color.FromArgb(255, 255, 201, 222),
+        TextPrimary = Color.FromArgb(255, 74, 46, 59),
+        TextSecondary = Color.FromArgb(255, 140, 99, 118),
+        TextTertiary = Color.FromArgb(255, 182, 148, 165),
+        Accent = Color.FromArgb(255, 237, 76, 139),
+        AccentSoft = Color.FromArgb(255, 255, 220, 235),
+        TextOnAccent = Color.White,
+        FlagRing = Color.FromArgb(38, 0, 0, 0),
+        MutedRing = Color.FromArgb(255, 201, 165, 182),
+        ScrollThumb = Color.FromArgb(110, 120, 70, 90),
+        ScrollThumbHover = Color.FromArgb(160, 120, 70, 90),
+
+        TimelineDay = Color.FromArgb(255, 255, 242, 247),
+        TimelineTwilight = Color.FromArgb(255, 255, 224, 238),
+        TimelineNight = Color.FromArgb(255, 207, 224, 248),
+        TimelineText = Color.FromArgb(255, 91, 60, 76),
+        CellSelected = Color.FromArgb(255, 237, 76, 139),
+        CellSelectedText = Color.White,
+        Handle = Color.FromArgb(255, 231, 169, 196),
+        HandleHover = Color.FromArgb(255, 194, 105, 154),
+        Glyph = Color.FromArgb(255, 192, 143, 168),
+    };
+
     public static Palette P { get; private set; } = LightPalette;
 
     public static bool IsDark { get; private set; }
 
-    public static void ApplyTheme(bool dark)
+    // --- Theme registry -------------------------------------------------
+    // Every id the app knows about; the picker renders them in this order.
+    public const string AutoId = "auto";
+    public const string LightId = "light";
+    public const string DarkId = "dark";
+    public const string PastelId = "pastel";
+
+    public static readonly IReadOnlyList<string> Ids = new[] { AutoId, LightId, DarkId, PastelId };
+
+    /// <summary>Menu label for an id. Unknown ids fall back to the automatic entry.</summary>
+    public static string Name(string id) => id switch
     {
-        IsDark = dark;
-        P = dark ? DarkPalette : LightPalette;
+        LightId => "Claro",
+        DarkId => "Oscuro",
+        PastelId => "Pastel (Hello Kitty)",
+        _ => "Automático (según Windows)",
+    };
+
+    /// <summary>What the user picked (settings), as opposed to what is currently painted.</summary>
+    public static string RequestedId { get; private set; } = AutoId;
+
+    /// <summary>Raised after the palette actually changes, so open forms can restyle in place.</summary>
+    public static event Action? Changed;
+
+    /// <summary>Stores and applies a theme id from <see cref="Ids"/>.</summary>
+    public static void Apply(string id)
+    {
+        RequestedId = Ids.Contains(id) ? id : AutoId;
+        Resolve();
     }
 
-    /// <summary>Reads the Windows "app mode" and applies it.</summary>
-    public static bool ApplySystemTheme()
+    /// <summary>Re-resolves the current request (re-reads Windows' app mode when it is "auto").</summary>
+    public static void Reapply() => Resolve();
+
+    private static void Resolve()
     {
-        // Dev override so both palettes can be checked on one machine: MONKICLOCK_THEME=light|dark.
-        bool dark;
+        // Dev override so every palette can be checked on one machine: MONKICLOCK_THEME=light|dark|pastel.
         string? forced = Environment.GetEnvironmentVariable("MONKICLOCK_THEME");
-        if (string.Equals(forced, "dark", StringComparison.OrdinalIgnoreCase))
-        {
-            ApplyTheme(true);
-            return true;
-        }
+        string id = string.IsNullOrEmpty(forced) ? RequestedId : forced.Trim().ToLowerInvariant();
 
-        if (string.Equals(forced, "light", StringComparison.OrdinalIgnoreCase))
+        Palette palette = id switch
         {
-            ApplyTheme(false);
-            return false;
-        }
+            LightId => LightPalette,
+            DarkId => DarkPalette,
+            PastelId => PastelPalette,
+            _ => SystemUsesDark() ? DarkPalette : LightPalette,
+        };
 
+        bool dark = ReferenceEquals(palette, DarkPalette);
+        if (ReferenceEquals(palette, P) && dark == IsDark) return;
+
+        P = palette;
+        IsDark = dark;
+        Changed?.Invoke();
+    }
+
+    private static bool SystemUsesDark()
+    {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", writable: false);
             // AppsUseLightTheme == 0 means dark. Missing value -> light.
-            dark = key?.GetValue("AppsUseLightTheme") is int v && v == 0;
+            return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
         }
         catch
         {
-            dark = false;
+            return false;
         }
-
-        ApplyTheme(dark);
-        return dark;
     }
 
     public static Color Surface => P.Surface;

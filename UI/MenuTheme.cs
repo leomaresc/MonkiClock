@@ -12,11 +12,15 @@ internal static class MenuTheme
     /// </param>
     public static void Apply(ContextMenuStrip menu, bool checkMargin = false)
     {
-        bool dark = Theme.IsDark;
-        var table = new MenuColorTable(dark);
+        // Colours come from the active palette so a menu opened in the pastel theme matches it.
+        var table = new MenuColorTable(
+            bg: Theme.InputSurface,
+            border: Theme.InputBorder,
+            selected: Theme.SurfacePressed,
+            separator: Theme.Divider);
 
         menu.Renderer = new MenuRenderer(table, Theme.TextPrimary, Theme.TextTertiary);
-        menu.BackColor = dark ? Color.FromArgb(255, 43, 43, 43) : Color.FromArgb(255, 252, 252, 252);
+        menu.BackColor = Theme.InputSurface;
         menu.ForeColor = Theme.TextPrimary;
         menu.ShowImageMargin = false;
         menu.ShowCheckMargin = checkMargin;
@@ -48,12 +52,12 @@ internal static class MenuTheme
         private readonly Color _selected;
         private readonly Color _separator;
 
-        public MenuColorTable(bool dark)
+        public MenuColorTable(Color bg, Color border, Color selected, Color separator)
         {
-            _bg = dark ? Color.FromArgb(255, 43, 43, 43) : Color.FromArgb(255, 252, 252, 252);
-            _border = dark ? Color.FromArgb(255, 62, 62, 62) : Color.FromArgb(255, 212, 212, 212);
-            _selected = dark ? Color.FromArgb(255, 58, 58, 58) : Color.FromArgb(255, 233, 240, 248);
-            _separator = dark ? Color.FromArgb(255, 64, 64, 64) : Color.FromArgb(255, 224, 224, 224);
+            _bg = bg;
+            _border = border;
+            _selected = selected;
+            _separator = separator;
         }
 
         public override Color ToolStripDropDownBackground => _bg;

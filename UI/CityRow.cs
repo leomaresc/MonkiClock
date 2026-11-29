@@ -75,6 +75,24 @@ internal sealed class CityRow : Control
     private Rectangle TimelineRect =>
         new(Theme.S(TimelineX), Theme.S(18), Math.Max(Theme.S(120), Width - Theme.S(TimelineX) - Theme.S(14)), Theme.S(32));
 
+    /// <summary>
+    /// Bar marking the viewed hour, running the full height of its container. Every row and the
+    /// list itself use this same maths, so the segments line up into one continuous vertical line
+    /// no matter where the rows are scrolled.
+    /// </summary>
+    public static RectangleF TimeBarRect(int containerWidth, int selectedIndex, float height)
+    {
+        int left = Theme.S(TimelineX);
+        int timelineW = Math.Max(Theme.S(120), containerWidth - left - Theme.S(14));
+        float cellW = timelineW / 24f;
+
+        // Sit in the gap just left of the selected cell: the cell itself covers the right half,
+        // and the day labels (which start on the cell) stay legible.
+        float x = left + (Math.Clamp(selectedIndex, 0, 23) * cellW) - Theme.SF(1f);
+        float w = Theme.SF(3f);
+        return new RectangleF(x - (w / 2f), 0f, w, height);
+    }
+
     private bool InHandle(Point p) => HandleRect.Contains(p);
     private bool InClose(Point p) => CloseRect.Contains(p);
     private bool InTimeline(Point p) => TimelineRect.Contains(p);
@@ -252,6 +270,7 @@ internal sealed class CityRow : Control
         PaintHandle(g);
         PaintClose(g);
         PaintText(g);
+        PaintTimeBar(g);
         PaintTimeline(g);
     }
 
@@ -347,6 +366,15 @@ internal sealed class CityRow : Control
         var country = ZoneCatalog.CountryName(City.CountryCode);
         if (City.CountryCode == "XX" || country == OffsetFullText) return country;
         return $"{country} \u00b7 {OffsetFullText}";
+    }
+
+    /// <summary>The vertical marker for the viewed hour; painted before the cells so they sit on it.</summary>
+    private void PaintTimeBar(Graphics g)
+    {
+        var bar = TimeBarRect(Width, SelectedIndex, Height);
+        using var path = Theme.RoundedRect(bar, Theme.SF(1.5f));
+        using var brush = new SolidBrush(Theme.Accent);
+        g.FillPath(brush, path);
     }
 
     private void PaintTimeline(Graphics g)

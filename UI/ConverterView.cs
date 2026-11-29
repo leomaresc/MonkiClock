@@ -12,8 +12,10 @@ internal sealed class ConverterView : UserControl
     private const int OriginW = 300;
     private const int TimeW = 130;
     private const int NowW = 66;
+    private const int ThemeBtnW = 68;
+    private const int DateW = 170;
 
-    private enum Hot { None, Origin, Time, Now, PrevDay, NextDay, Add, Chip }
+    private enum Hot { None, Origin, Time, Now, Theme, PrevDay, NextDay, Add, Chip }
 
     private readonly AppSettings _settings;
     private readonly List<CityZone> _cities;
@@ -40,9 +42,11 @@ internal sealed class ConverterView : UserControl
     private Rectangle _originRect;
     private Rectangle _timeRect;
     private Rectangle _nowRect;
+    private Rectangle _themeRect;
     private Rectangle _prevDayRect;
     private Rectangle _nextDayRect;
     private Rectangle _dateLabelRect;
+    private int _selectedIndex;
     private readonly List<(Rectangle Rect, DateOnly Date)> _dayChips = new();
 
     private Hot _hot;
@@ -107,6 +111,9 @@ internal sealed class ConverterView : UserControl
             BackColor = Theme.Surface,
             TabStop = false,
         };
+
+        // The time bar also has to cover the empty area below the last row.
+        _listPanel.UnderlayPaint = PaintListUnderlay;
         Controls.Add(_listPanel);
 
         _scrollBar = new ScrollIndicator();
@@ -242,7 +249,12 @@ internal sealed class ConverterView : UserControl
         _originRect = new Rectangle(pad, fieldTop, Theme.S(OriginW), fieldH);
         _timeRect = new Rectangle(_originRect.Right + Theme.S(10), fieldTop, Theme.S(TimeW), fieldH);
         _nowRect = new Rectangle(_timeRect.Right + Theme.S(8), fieldTop + Theme.S(4), Theme.S(NowW), fieldH - Theme.S(8));
-        _dateLabelRect = new Rectangle(w - pad - Theme.S(220), 0, Theme.S(220), HeaderH);
+        _themeRect = new Rectangle(
+            w - pad - Theme.S(DateW) - Theme.S(8) - Theme.S(ThemeBtnW),
+            (HeaderH - Theme.S(26)) / 2,
+            Theme.S(ThemeBtnW),
+            Theme.S(26));
+        _dateLabelRect = new Rectangle(_themeRect.Right + Theme.S(8), 0, Theme.S(DateW), HeaderH);
 
         int chipH = Theme.S(26);
         int chipTop = HeaderH + ((DayStripH - chipH) / 2);
@@ -373,7 +385,7 @@ internal sealed class ConverterView : UserControl
 
         var start = WindowStart();
         int selected = (int)Math.Floor((instant - start).TotalHours);
-        selected = Math.Clamp(selected, 0, 23);
+        _selectedIndex = Math.Clamp(selected, 0, 23);
 
         foreach (var row in _rows)
         {
@@ -383,7 +395,7 @@ internal sealed class ConverterView : UserControl
             row.OffsetText = TimeConverter.OffsetNumber(local);
             row.OffsetFullText = TimeConverter.OffsetLabel(local);
             row.AbbrText = TimeConverter.Abbreviation(row.City.TzId, instant);
-            row.SelectedIndex = selected;
+            row.SelectedIndex = _selectedIndex;
             row.IsOrigin = row.City.TzId == _originTz;
             row.SetWindow(start);
             row.Invalidate();
@@ -392,7 +404,9 @@ internal sealed class ConverterView : UserControl
         if (!_editing) _timeText = TimeConverter.FormatTime(originLocal);
         _dateText = TimeConverter.FormatWeekdayDate(originLocal);
 
-        Invalidate(new Rectangle(0, 0, Width, ListTop));
+        // The header, the day-strip/footer ticks and the bar under the rows all depend on the
+        // selected hour, so this repaints the whole surface (children included) once a second.
+        Invalidate(true);
     }
 
     private void SetTimeText(string text)
@@ -622,6 +636,37 @@ internal sealed class ConverterView : UserControl
         g.DrawLine(divider, 0, HeaderH, Width, HeaderH);
         g.DrawLine(divider, 0, ListTop, Width, ListTop);
         g.DrawLine(divider, 0, FooterTop, Width, FooterTop);
+
+        // Drawn last so the marker reads as one line crossing the whole panel.
+        PaintTimeBarGuides(g);
+    }
+
+    /// <summary>Geometry of the vertical time bar, in view coordinates.</summary>
+    private RectangleF TimeBar(float top, float height)
+    {
+        var bar = CityRow.TimeBarRect(Width, _selectedIndex, height);
+        bar.Y = top;
+        return bar;
+    }
+
+    /// <summary>Continuation of the time bar across the list area the rows do not cover.</summary>
+    private void PaintListUnderlay(Graphics g)
+    {
+        using var path = Theme.RoundedRect(TimeBar(0f, _listPanel.Height), Theme.SF(1.5f));
+        using var brush = new SolidBrush(Theme.Accent);
+        g.FillPath(brush, path);
+    }
+
+    /// <summary>
+    /// Short ticks above and below the list, so the marker is visible even where no row paints it.
+    /// </summary>
+    private void PaintTimeBarGuides(Graphics g)
+    {
+        using var path1 = Theme.RoundedRect(TimeBar(ListTop - Theme.S(5), Theme.S(5)), Theme.SF(1.5f));
+        using var path2 = Theme.RoundedRect(TimeBar(FooterTop, Theme.S(6)), Theme.SF(1.5f));
+        using var brush = new SolidBrush(Theme.Accent);
+        g.FillPath(brush, path1);
+        g.FillPath(brush, path2);
     }
 
     private void PaintHeader(Graphics g)
@@ -704,6 +749,38 @@ internal sealed class ConverterView : UserControl
         // Selected date, right aligned
         TextRenderer.DrawText(g, _dateText, Theme.RowNameFont, _dateLabelRect, Theme.TextSecondary,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+        PaintThemeButton(g);
+    }
+
+    private void PaintThemeButton(Graphics g)
+    {
+        bool hot = _hot == Hot.Theme;
+
+        if (hot)
+        {
+            using var path = Theme.RoundedRect(_themeRect, Theme.SF(6));
+            using var fill = new SolidBrush(Theme.SurfaceHover);
+            g.FillPath(fill, path);
+        }
+
+        var label = new Rectangle(
+            _themeRect.X + Theme.S(6), _themeRect.Y, _themeRect.Width - Theme.S(18), _themeRect.Height);
+
+        TextRenderer.DrawText(g, "Tema", Theme.ChipFont, label, hot ? Theme.Accent : Theme.TextSecondary,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        using (var pen = new Pen(hot ? Theme.Accent : Theme.TextTertiary, Theme.SF(1.4f))
+        {
+            StartCap = System.Drawing.Drawing2D.LineCap.Round,
+            EndCap = System.Drawing.Drawing2D.LineCap.Round,
+        })
+        {
+            int cx = _themeRect.Right - Theme.S(11);
+            int cy = _themeRect.Top + (_themeRect.Height / 2) - Theme.S(1);
+            g.DrawLine(pen, cx - Theme.S(4), cy, cx, cy + Theme.S(4));
+            g.DrawLine(pen, cx, cy + Theme.S(4), cx + Theme.S(4), cy);
+        }
     }
 
     private void PaintDayStrip(Graphics g)
@@ -835,6 +912,7 @@ internal sealed class ConverterView : UserControl
         if (_originRect.Contains(p)) hot = Hot.Origin;
         else if (_timeRect.Contains(p)) hot = Hot.Time;
         else if (_nowRect.Contains(p)) hot = Hot.Now;
+        else if (_themeRect.Contains(p)) hot = Hot.Theme;
         else if (_prevDayRect.Contains(p)) hot = Hot.PrevDay;
         else if (_nextDayRect.Contains(p)) hot = Hot.NextDay;
         else if (p.Y >= FooterTop) hot = Hot.Add;
@@ -879,6 +957,7 @@ internal sealed class ConverterView : UserControl
         if (_originRect.Contains(e.Location)) { ShowOriginMenu(); return; }
         if (_timeRect.Contains(e.Location)) { BeginEdit(); return; }
         if (_nowRect.Contains(e.Location)) { BackToLive(); return; }
+        if (_themeRect.Contains(e.Location)) { ShowThemeMenu(); return; }
         if (_prevDayRect.Contains(e.Location)) { ShiftDays(-7); return; }
         if (_nextDayRect.Contains(e.Location)) { ShiftDays(7); return; }
         if (e.Y >= FooterTop && e.Y < FooterTop + FooterH) { ShowAddMenu(e.Location); return; }
@@ -912,6 +991,9 @@ internal sealed class ConverterView : UserControl
 
         menu.Show(this, new Point(_originRect.Left, _originRect.Bottom + Theme.S(2)));
     }
+
+    private void ShowThemeMenu()
+        => ThemePicker.Show(this, new Point(_themeRect.Left, _themeRect.Bottom + Theme.S(2)), _settings);
 
     private void ShowAddMenu(Point at)
     {

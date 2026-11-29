@@ -37,6 +37,10 @@ Cómo se usa
   TODAS las ciudades a la vez, porque es el mismo instante en cada país.
 - Los chips de días (VIE 20, SÁB 21, ...) cambian el día; las flechas
   "<" y ">" mueven la semana entera.
+- La línea vertical marca la hora que estás viendo: siempre se ve,
+  aunque cambies de fila o desplaces la lista.
+- "Tema" (cabecera) o clic derecho en el icono -> "Tema" cambia entre
+  automático, claro, oscuro y pastel.
 - Escribe una hora en el campo de arriba para verla convertida en todas
   las ciudades. El botón "Ahora" vuelve a la hora real.
 - Arrastra el asa (⋮) de una fila para cambiar su orden; la "x" la quita.

@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>When true the flyout opens showing the current time ("now" mode); typing switches to a fixed time.</summary>
     public bool LiveByDefault { get; set; } = true;
 
+    /// <summary>Palette id from <c>Theme.Ids</c>: "auto" follows Windows, the rest are fixed.</summary>
+    public string Theme { get; set; } = "auto";
+
     public int HotkeyModifiers { get; set; } = 0x0001 | 0x0004 | 0x4000; // ALT | SHIFT | NOREPEAT
     public int HotkeyKey { get; set; } = 0x54;                          // 'T'
     public bool HotkeyEnabled { get; set; } = true;

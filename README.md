@@ -28,11 +28,17 @@ Una **tabla ancha con línea de tiempo de 24 horas por ciudad**: cada fila pinta
 completo (celdas de noche, crepúsculo y día) y la hora elegida queda marcada en la misma
 columna de todas las filas, porque es un solo instante visto desde varios países.
 
-Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el sistema cambia.
+Esa hora lleva una **barra vertical continua** que cruza el panel entero —tira de días,
+lista y pie—, así que la hora que estás viendo nunca se pierde: se ve igual con siete filas
+que con una sola, y no desaparece al desplazar.
 
-| Tema claro | Tema oscuro |
-|:---:|:---:|
-| ![Tema claro](docs/tema-claro.png) | ![Tema oscuro](docs/tema-oscuro.png) |
+Hay **cuatro temas**: automático (sigue a Windows), claro, oscuro y pastel. Se eligen desde
+el botón **Tema** de la cabecera o desde el menú de la bandeja y se aplican al instante,
+sin cerrar el panel.
+
+| Automático / Claro | Oscuro | Pastel |
+|:---:|:---:|:---:|
+| ![Tema claro](docs/tema-claro.png) | ![Tema oscuro](docs/tema-oscuro.png) | ![Tema pastel](docs/tema-pastel.png) |
 
 *(El diseño original de referencia está en [`referencia.png`](referencia.png).)*
 
@@ -43,6 +49,9 @@ Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el si
 - **Una sola línea de tiempo compartida.** Arrastras sobre cualquier fila y todas las
   ciudades se mueven juntas: es el mismo instante visto desde cada país. También puedes
   hacer clic en la hora exacta que te interesa.
+- **Barra vertical de la hora.** La hora elegida queda marcada con una línea continua que
+  cruza el panel entero: se ve siempre, sin importar cuántas filas haya ni dónde estés
+  desplazado.
 - **Selector de días.** Chips con la semana (`VIE 20`, `SÁB 21`…) y flechas para mover la
   semana; ves el salto de día (viernes/sábado) en cada fila y el offset real de esa fecha,
   incluido el horario de verano.
@@ -58,6 +67,9 @@ Sigue el tema claro/oscuro de Windows automáticamente y cambia en vivo si el si
   de un catálogo de ~30 zonas horarias.
 - **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*,
   o desde el menú del campo de origen (el origen actual sale marcado).
+- **Cuatro temas.** Automático (sigue a Windows), claro, oscuro y pastel. Se cambian desde
+  el botón **Tema** de la cabecera o desde el menú de la bandeja, y se aplican al instante
+  sin cerrar el panel.
 - **Panel o ventana.** Clic izquierdo / `Alt + Shift + T` abre el panel de bandeja;
   clic derecho → **Abrir** levanta una ventana normal, redimensionable, con barra de título.
 - **Atajo global.** `Alt + Shift + T` abre/cierra el panel desde cualquier parte.
@@ -88,7 +100,8 @@ UI/
   ConverterForm.cs    contenedor: modo popup (sin borde, topmost) o modo ventana
   ConverterView.cs    la tabla: cabecera, chips de día, lista, scroll, reordenado
   CityRow.cs          fila: asa, ×, offset, ciudad, sigla, hora y timeline de 24 h
-  Theme.cs            paletas clara/oscura, métricas y tipografías
+  Theme.cs            paletas (clara, oscura, pastel), métricas y tipografías
+  ThemePicker.cs      elige el tema y lo aplica en caliente
   MenuTheme.cs, FlagPainter.cs, AppIcons.cs, ...
 ```
 
@@ -250,6 +263,7 @@ listos para copiar.
 | Volver a la hora real | Botón **Ahora** |
 | Cambiar el origen | Clic derecho en una fila → **Usar como origen**, o menú del campo de origen |
 | Reordenar filas | Arrastrar el asa de la fila |
+| Cambiar de tema | Botón **Tema** de la cabecera, o clic derecho en el icono → **Tema** |
 | Quitar una ciudad | La **×** de la fila, o clic derecho → **Quitar de la lista** |
 | Agregar una ciudad | **+ Agregar ciudad o zona horaria** |
 | Desplazar la lista | Rueda del ratón |
@@ -258,8 +272,8 @@ listos para copiar.
 
 Si algo falla, revisa `%APPDATA%\MonkiClock\error.log`. Para un rastro detallado del ciclo
 de vida de la bandeja y el panel, define `MONKICLOCK_TRACE=1` antes de arrancar y mira
-`trace.log`. También puedes forzar el tema con `MONKICLOCK_THEME=light` o `dark`, útil para
-capturas.
+`trace.log`. También puedes forzar un tema con `MONKICLOCK_THEME=light`, `dark` o `pastel`,
+útil para capturas.
 
 ---
 
@@ -288,7 +302,9 @@ opens a regular, resizable window with the same view.
 
 The view is a wide table with one 24-hour timeline per city: drag anywhere on a row and
 every city moves together, because it is a single instant seen from several countries.
-Day chips let you jump to another date and see each country's day rollover.
+Day chips let you jump to another date and see each country's day rollover. The hour being
+viewed is marked by a continuous vertical bar that spans the whole panel, and four themes
+are available (follow Windows, light, dark and a pastel one) from the **Tema** button.
 
 The name comes from "monkey"/"mono", a pet name my wife and I use with each other — and
 also from the fact that this is a deliberately simple app that doesn't take itself too
