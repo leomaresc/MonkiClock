@@ -15,6 +15,7 @@ internal sealed class ConverterView : UserControl
     private const int ThemeBtnW = 68;
     private const int DateW = 170;
     private const int StartupW = 168;
+    private const int MaxWorldGroup = 30;
 
     private enum Hot { None, Origin, Time, Now, Theme, PrevDay, NextDay, Startup, Add, Chip }
 
@@ -170,6 +171,7 @@ internal sealed class ConverterView : UserControl
     private void AddRowControl(CityZone city)
     {
         var row = new CityRow(city);
+        Diag.Trace($"CityRow: {city.City} ({city.CountryCode}) {city.TzId}");
         row.RemoveRequested += r => RemoveCity(r.City);
         row.TimePicked += (_, index, localX) => OnTimePicked(index, localX);
         row.TimeDragEnded += _ => OnTimeDragEnded();
@@ -1270,6 +1272,58 @@ internal sealed class ConverterView : UserControl
             menu.Items.Add(item);
         }
 
+
+        // Resto del mundo: agrupado por region y partido en bloques de 30, porque un menu
+        // aplanado con doscientas entradas no cabe en pantalla.
+        void AddWorld(ToolStripMenuItem parent, List<CityZone> zones)
+        {
+            foreach (var zone in zones)
+            {
+                if (pinned.Contains(zone.TzId)) continue;
+
+                var item = new ToolStripMenuItem(ZoneCatalog.DisplayName(zone));
+                var captured = zone;
+                item.Click += (_, _) => AddCity(captured);
+                parent.DropDownItems.Add(item);
+            }
+        }
+
+        var world = ZoneCatalog.SystemZones();
+        if (world.Count > 0)
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+
+            foreach (var group in world.GroupBy(z => ZoneCatalog.RegionOf(z.TzId)).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                var parent = new ToolStripMenuItem(ZoneCatalog.RegionLabel(group.Key));
+                var zones = group.OrderBy(z => z.TzId, StringComparer.Ordinal).ToList();
+
+                if (zones.Count <= MaxWorldGroup)
+                {
+                    AddWorld(parent, zones);
+                }
+                else
+                {
+                    for (int i = 0; i < zones.Count; i += MaxWorldGroup)
+                    {
+                        var chunk = zones.Skip(i).Take(MaxWorldGroup).ToList();
+                        var sub = new ToolStripMenuItem(ChunkLabel(chunk));
+                        AddWorld(sub, chunk);
+                        parent.DropDownItems.Add(sub);
+                    }
+                }
+
+                menu.Items.Add(parent);
+            }
+        }
+
+        static string ChunkLabel(List<CityZone> chunk)
+        {
+            static char Initial(string name) => name.Length == 0 ? '?' : char.ToUpperInvariant(name[0]);
+            char a = Initial(chunk[0].City);
+            char b = Initial(chunk[^1].City);
+            return a == b ? a.ToString() : string.Concat(a, '–', b);
+        }
         if (menu.Items.Count == 0)
             menu.Items.Add(new ToolStripMenuItem("(todas agregadas)") { Enabled = false });
 

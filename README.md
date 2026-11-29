@@ -65,8 +65,10 @@ sin cerrar el panel.
   escribes una hora o eliges un día, pasa a modo fijo. El botón **Ahora** vuelve a la hora real.
 - **Ordenar a tu gusto.** Arrastra el asa de una fila para moverla; el orden se guarda.
 - **Quitar ciudades.** La **×** de la fila, o clic derecho → *Quitar de la lista*.
-- **Varias ciudades.** Lista desplazable (rueda del ratón) con las ciudades que tú elijas
-  de un catálogo de ~30 zonas horarias.
+- **Varias ciudades.** Lista desplazable (rueda del ratón). Por defecto sólo están **Chile y
+  los ocho husos de Estados Unidos**; el menú de agregar trae el catálogo cuidado de ~30
+  habituales (con nombre y país en español) y, tras el separador, **todas las zonas del
+  sistema** agrupadas por región: cualquier rincón del planeta está a dos clics.
 - **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*,
   o desde el menú del campo de origen (el origen actual sale marcado).
 - **Cuatro temas.** Automático (sigue a Windows), claro, oscuro y pastel. Se cambian desde
@@ -94,7 +96,7 @@ Program.cs ─┬─ arranque, instancia única, hotkey, menú de bandeja
             └─ --install / --uninstall / --window
 Core/
   TimeConverter.cs    el "motor": instante + zona -> hora local, medianoche, fechas
-  ZoneCatalog.cs      catálogo de ciudades <-> zona IANA
+  ZoneCatalog.cs      catálogo curado + todas las zonas del sistema <-> zona IANA
   Settings.cs         preferencias en %APPDATA%\MonkiClock\settings.json
   AutoStart.cs        inicio con Windows (clave Run de HKCU)
   SingleInstance.cs   mutex + mensajes para pedir "ábrete" (panel o ventana)
@@ -340,7 +342,7 @@ App personal, terminada y en uso. No hay roadmap.
 - El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez (y una
   actualización, aunque se verifique por SHA-256, tampoco está firmada: sin certificado no
   hay forma de demostrarle a Windows quién la hizo).
-- El catálogo de ciudades es fijo (~30) y la lista de "agregar" no tiene buscador.
+- La lista de "agregar" no tiene buscador: con todas las zonas del sistema hay que moverse por regiones (el catálogo curado de ~30 sale primero, con nombres en español).
 - El panel es ancho (~1040 px): en pantallas pequeñas se ajusta al área de trabajo
   (mínimo 820 px) y la lista pasa a hacer scroll.
 - Mover la carpeta después de instalar invalida la ruta del inicio automático (hay que

@@ -6,15 +6,17 @@ namespace MonkiClock.Core;
 /// <summary>User preferences. Persisted as JSON under %APPDATA%\MonkiClock.</summary>
 public sealed class AppSettings
 {
-    public List<string> Pinned { get; set; } = new()
+        public List<string> Pinned { get; set; } = new()
     {
         ZoneCatalog.Santiago,
         "America/New_York",
         "America/Chicago",
+        "America/Denver",
+        "America/Phoenix",
         "America/Los_Angeles",
-        "Europe/Madrid",
-        "Europe/London",
-        "Asia/Tokyo",
+        "America/Anchorage",
+        "America/Adak",
+        "Pacific/Honolulu",
     };
 
     public string Origin { get; set; } = ZoneCatalog.Santiago;
