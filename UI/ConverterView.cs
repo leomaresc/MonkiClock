@@ -368,6 +368,11 @@ internal sealed class ConverterView : UserControl
     {
         if (!_built) return;
 
+        // Tripwire for this panel: the origin row and the header read the same instant, so if they
+        // ever disagree a previous update was cut short and rows are showing mixed moments.
+        if (_rows.Count > 0 && !_editing && _rows[0].TimeText != _timeText)
+            Diag.Trace($"RefreshData: filas desfasadas hdr={_timeText} row0={_rows[0].TimeText} sel={_selectedIndex}");
+
         var instant = Instant();
         var originLocal = TimeConverter.InZone(instant, _originTz);
 
@@ -389,14 +394,29 @@ internal sealed class ConverterView : UserControl
         int selected = (int)Math.Floor((instant - start).TotalHours);
         _selectedIndex = Math.Clamp(selected, 0, 23);
 
+        // Phase 1: work out every row's text first. If anything throws, no row has been touched
+        // yet, so the panel keeps one consistent state instead of a half-updated one.
+        var texts = new List<(CityRow Row, string Time, string Date, string Off, string OffFull, string Abbr)>(_rows.Count);
         foreach (var row in _rows)
         {
             var local = TimeConverter.InZone(instant, row.City.TzId);
-            row.TimeText = TimeConverter.FormatTime(local);
-            row.DateText = TimeConverter.FormatWeekdayDate(local);
-            row.OffsetText = TimeConverter.OffsetNumber(local);
-            row.OffsetFullText = TimeConverter.OffsetLabel(local);
-            row.AbbrText = TimeConverter.Abbreviation(row.City.TzId, instant);
+            texts.Add((row,
+                TimeConverter.FormatTime(local),
+                TimeConverter.FormatWeekdayDate(local),
+                TimeConverter.OffsetNumber(local),
+                TimeConverter.OffsetLabel(local),
+                TimeConverter.Abbreviation(row.City.TzId, instant)));
+        }
+
+        // Phase 2: publish. Every row gets the same instant and the same selected hour.
+        for (int i = 0; i < texts.Count; i++)
+        {
+            var row = texts[i].Row;
+            row.TimeText = texts[i].Time;
+            row.DateText = texts[i].Date;
+            row.OffsetText = texts[i].Off;
+            row.OffsetFullText = texts[i].OffFull;
+            row.AbbrText = texts[i].Abbr;
             row.SelectedIndex = _selectedIndex;
             row.IsOrigin = row.City.TzId == _originTz;
             row.SetWindow(start);
@@ -406,9 +426,12 @@ internal sealed class ConverterView : UserControl
         if (!_editing) _timeText = TimeConverter.FormatTime(originLocal);
         _dateText = TimeConverter.FormatWeekdayDate(originLocal);
 
-        // The header and the frame both depend on the selected hour, so this repaints the whole
-        // surface (children included) once a second.
+        // Paint now instead of waiting for the queue: while the pointer is flying across the
+        // timeline, input messages outrank WM_PAINT, so rows that repaint a beat apart show
+        // different hours and the frame looks broken. Flushing here keeps them in lockstep.
+        for (int i = 0; i < texts.Count; i++) texts[i].Row.Update();
         Invalidate(true);
+        Update();
     }
 
     private void SetTimeText(string text)
