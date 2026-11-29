@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using MonkiClock.Core;
 
@@ -18,7 +19,8 @@ internal sealed class CityRow : Control
     private const int CityW = 170;
     private const int TimeX = 270;
     private const int TimeW = 90;
-    private const int TimelineX = 368;
+    /// <summary>Logical x where every timeline starts; shared with <see cref="TimeBarOverlay"/>.</summary>
+    public const int TimelineX = 368;
 
     private readonly int[] _cellHours = new int[CellCount];
     private readonly bool[] _cellNewDay = new bool[CellCount];
@@ -75,22 +77,67 @@ internal sealed class CityRow : Control
     private Rectangle TimelineRect =>
         new(Theme.S(TimelineX), Theme.S(18), Math.Max(Theme.S(120), Width - Theme.S(TimelineX) - Theme.S(14)), Theme.S(32));
 
+    /// <summary>Height of the list viewport, so the row knows where the frame has to stop.</summary>
+    public int ViewportHeight { get; set; }
+
+    /// <summary>True while this row is being dragged: its slice would follow the cursor.</summary>
+    public bool TimeFrameHidden { get; set; }
+
     /// <summary>
-    /// Bar marking the viewed hour, running the full height of its container. Every row and the
-    /// list itself use this same maths, so the segments line up into one continuous vertical line
-    /// no matter where the rows are scrolled.
+    /// Horizontal band of the frame around the viewed hour. Rows and list share this, so every
+    /// segment lines up into one rectangle. <paramref name="top"/>/<paramref name="height"/> are
+    /// the vertical slice this piece covers; a 1 px inset keeps the 2 px stroke from being
+    /// clipped at the viewport edges.
     /// </summary>
-    public static RectangleF TimeBarRect(int containerWidth, int selectedIndex, float height)
+    public static RectangleF FrameRect(int containerWidth, int selectedIndex, float top, float height)
     {
         int left = Theme.S(TimelineX);
         int timelineW = Math.Max(Theme.S(120), containerWidth - left - Theme.S(14));
         float cellW = timelineW / 24f;
+        float x = left + (Math.Clamp(selectedIndex, 0, 23) * cellW);
 
-        // Sit in the gap just left of the selected cell: the cell itself covers the right half,
-        // and the day labels (which start on the cell) stay legible.
-        float x = left + (Math.Clamp(selectedIndex, 0, 23) * cellW) - Theme.SF(1f);
-        float w = Theme.SF(3f);
-        return new RectangleF(x - (w / 2f), 0f, w, height);
+        float inset = Theme.SF(4f);
+        return new RectangleF(
+            x - inset,
+            top + 1f,
+            cellW + (inset * 2f),
+            MathF.Max(0f, height - 2f));
+    }
+
+    /// <summary>
+    /// Frame outline cut into slices: the top and/or bottom end gets the rounded cap, and the
+    /// ends left open stay open — a slice that continues into the next row draws only its two
+    /// vertical edges, so the slices join into a single rectangle.
+    /// </summary>
+    public static GraphicsPath FramePath(RectangleF r, float corner, bool roundTop, bool roundBottom)
+    {
+        var path = new GraphicsPath();
+        if (r.Width <= 0f || r.Height <= 0f) return path;
+
+        float radius = MathF.Min(corner, MathF.Min(r.Width, r.Height) / 2f);
+        float d = radius * 2f;
+        float top = roundTop ? r.Y + radius : r.Y;
+        float bottom = roundBottom ? r.Bottom - radius : r.Bottom;
+
+        // Right side, plus whichever caps it participates in.
+        if (roundTop)
+        {
+            path.AddArc(r.X, r.Y, d, d, 180, 90);          // top-left corner
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);  // top-right corner
+        }
+
+        path.AddLine(r.Right, top, r.Right, bottom);
+
+        if (roundBottom)
+        {
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);    // bottom-right corner
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);           // bottom-left corner
+        }
+
+        // Left side on its own, so it never gets closed off with a horizontal edge.
+        path.StartFigure();
+        path.AddLine(r.X, top, r.X, bottom);
+        return path;
     }
 
     private bool InHandle(Point p) => HandleRect.Contains(p);
@@ -270,8 +317,30 @@ internal sealed class CityRow : Control
         PaintHandle(g);
         PaintClose(g);
         PaintText(g);
-        PaintTimeBar(g);
         PaintTimeline(g);
+        PaintTimeFrame(g);
+    }
+
+    /// <summary>
+    /// Rounded frame around the hour being viewed, painted over the cells. Only the slice of the
+    /// rectangle that falls inside this row is drawn, and the caps are rounded exactly where the
+    /// frame really starts and ends — the viewport edges — so segments join into one rectangle.
+    /// </summary>
+    private void PaintTimeFrame(Graphics g)
+    {
+        if (TimeFrameHidden) return;
+
+        int top = Math.Max(0, -Bounds.Y);
+        int bottom = Math.Min(Height, ViewportHeight - Bounds.Y);
+        if (bottom <= top) return;
+
+        bool roundTop = Bounds.Y <= 0;
+        bool roundBottom = Bounds.Y + Height >= ViewportHeight;
+
+        var rect = FrameRect(Width, SelectedIndex, top, bottom - top);
+        using var path = FramePath(rect, Theme.SF(8f), roundTop, roundBottom);
+        using var pen = new Pen(Theme.Accent, Theme.SF(2f));
+        g.DrawPath(pen, path);
     }
 
     private void PaintHandle(Graphics g)
@@ -366,15 +435,6 @@ internal sealed class CityRow : Control
         var country = ZoneCatalog.CountryName(City.CountryCode);
         if (City.CountryCode == "XX" || country == OffsetFullText) return country;
         return $"{country} \u00b7 {OffsetFullText}";
-    }
-
-    /// <summary>The vertical marker for the viewed hour; painted before the cells so they sit on it.</summary>
-    private void PaintTimeBar(Graphics g)
-    {
-        var bar = TimeBarRect(Width, SelectedIndex, Height);
-        using var path = Theme.RoundedRect(bar, Theme.SF(1.5f));
-        using var brush = new SolidBrush(Theme.Accent);
-        g.FillPath(brush, path);
     }
 
     private void PaintTimeline(Graphics g)

@@ -111,10 +111,11 @@ internal sealed class ConverterView : UserControl
             BackColor = Theme.Surface,
             TabStop = false,
         };
-
-        // The time bar also has to cover the empty area below the last row.
-        _listPanel.UnderlayPaint = PaintListUnderlay;
         Controls.Add(_listPanel);
+
+        // The frame is drawn by the rows themselves (so it sits above their cells); this paints
+        // the slice that falls on empty list space, under them.
+        _listPanel.UnderlayPaint = PaintFrameBackdrop;
 
         _scrollBar = new ScrollIndicator();
         _listPanel.Controls.Add(_scrollBar);
@@ -298,6 +299,7 @@ internal sealed class ConverterView : UserControl
 
         for (int i = 0; i < _rows.Count; i++)
         {
+            _rows[i].ViewportHeight = view;
             if (_rows[i] == _draggedRow) continue;
             _rows[i].Bounds = new Rectangle(0, (i * RowH) - _scrollOffset, _listPanel.Width, RowH);
         }
@@ -404,8 +406,8 @@ internal sealed class ConverterView : UserControl
         if (!_editing) _timeText = TimeConverter.FormatTime(originLocal);
         _dateText = TimeConverter.FormatWeekdayDate(originLocal);
 
-        // The header, the day-strip/footer ticks and the bar under the rows all depend on the
-        // selected hour, so this repaints the whole surface (children included) once a second.
+        // The header and the frame both depend on the selected hour, so this repaints the whole
+        // surface (children included) once a second.
         Invalidate(true);
     }
 
@@ -574,6 +576,7 @@ internal sealed class ConverterView : UserControl
         _dragFromIndex = _rows.IndexOf(row);
         _dragTargetIndex = _dragFromIndex;
         _draggedRow = row;
+        row.TimeFrameHidden = true; // the backdrop keeps the frame in place while it is lifted
         row.BringToFront();
     }
 
@@ -595,6 +598,7 @@ internal sealed class ConverterView : UserControl
 
         int from = _dragFromIndex;
         int to = Math.Clamp(_dragTargetIndex, 0, _rows.Count);
+        _draggedRow.TimeFrameHidden = false;
         _draggedRow = null;
         _dragFromIndex = -1;
         _dragTargetIndex = -1;
@@ -636,37 +640,18 @@ internal sealed class ConverterView : UserControl
         g.DrawLine(divider, 0, HeaderH, Width, HeaderH);
         g.DrawLine(divider, 0, ListTop, Width, ListTop);
         g.DrawLine(divider, 0, FooterTop, Width, FooterTop);
-
-        // Drawn last so the marker reads as one line crossing the whole panel.
-        PaintTimeBarGuides(g);
-    }
-
-    /// <summary>Geometry of the vertical time bar, in view coordinates.</summary>
-    private RectangleF TimeBar(float top, float height)
-    {
-        var bar = CityRow.TimeBarRect(Width, _selectedIndex, height);
-        bar.Y = top;
-        return bar;
-    }
-
-    /// <summary>Continuation of the time bar across the list area the rows do not cover.</summary>
-    private void PaintListUnderlay(Graphics g)
-    {
-        using var path = Theme.RoundedRect(TimeBar(0f, _listPanel.Height), Theme.SF(1.5f));
-        using var brush = new SolidBrush(Theme.Accent);
-        g.FillPath(brush, path);
     }
 
     /// <summary>
-    /// Short ticks above and below the list, so the marker is visible even where no row paints it.
+    /// Same rounded frame, drawn under the rows so the slice that lands on empty list space (when
+    /// there are fewer rows than fit) still shows. Rows paint their own slice on top of their cells.
     /// </summary>
-    private void PaintTimeBarGuides(Graphics g)
+    private void PaintFrameBackdrop(Graphics g)
     {
-        using var path1 = Theme.RoundedRect(TimeBar(ListTop - Theme.S(5), Theme.S(5)), Theme.SF(1.5f));
-        using var path2 = Theme.RoundedRect(TimeBar(FooterTop, Theme.S(6)), Theme.SF(1.5f));
-        using var brush = new SolidBrush(Theme.Accent);
-        g.FillPath(brush, path1);
-        g.FillPath(brush, path2);
+        var rect = CityRow.FrameRect(_listPanel.Width, _selectedIndex, 0f, _listPanel.Height);
+        using var path = CityRow.FramePath(rect, Theme.SF(8f), roundTop: true, roundBottom: true);
+        using var pen = new Pen(Theme.Accent, Theme.SF(2f));
+        g.DrawPath(pen, path);
     }
 
     private void PaintHeader(Graphics g)

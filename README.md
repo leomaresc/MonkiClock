@@ -28,9 +28,10 @@ Una **tabla ancha con línea de tiempo de 24 horas por ciudad**: cada fila pinta
 completo (celdas de noche, crepúsculo y día) y la hora elegida queda marcada en la misma
 columna de todas las filas, porque es un solo instante visto desde varios países.
 
-Esa hora lleva una **barra vertical continua** que cruza el panel entero —tira de días,
-lista y pie—, así que la hora que estás viendo nunca se pierde: se ve igual con siete filas
-que con una sola, y no desaparece al desplazar.
+Esa hora queda enmarcada por un **cuadro de esquinas redondeadas** en el color del tema, que
+recorre la columna entera dentro de la lista —sin meterse ni en la tira de días ni en el pie—,
+por encima de las celdas. Así la hora que estás viendo nunca se pierde: se ve igual con siete
+filas que con una sola, y sigue ahí aunque desplaces la lista.
 
 Hay **cuatro temas**: automático (sigue a Windows), claro, oscuro y pastel. Se eligen desde
 el botón **Tema** de la cabecera o desde el menú de la bandeja y se aplican al instante,
@@ -49,9 +50,9 @@ sin cerrar el panel.
 - **Una sola línea de tiempo compartida.** Arrastras sobre cualquier fila y todas las
   ciudades se mueven juntas: es el mismo instante visto desde cada país. También puedes
   hacer clic en la hora exacta que te interesa.
-- **Barra vertical de la hora.** La hora elegida queda marcada con una línea continua que
-  cruza el panel entero: se ve siempre, sin importar cuántas filas haya ni dónde estés
-  desplazado.
+- **Marco de la hora.** La hora elegida queda encerrada en un recuadro redondeado que recorre
+  su columna dentro de la lista: se ve siempre, por encima de las celdas, sin importar cuántas
+  filas haya ni dónde estés desplazado.
 - **Selector de días.** Chips con la semana (`VIE 20`, `SÁB 21`…) y flechas para mover la
   semana; ves el salto de día (viernes/sábado) en cada fila y el offset real de esa fecha,
   incluido el horario de verano.
@@ -303,8 +304,8 @@ opens a regular, resizable window with the same view.
 The view is a wide table with one 24-hour timeline per city: drag anywhere on a row and
 every city moves together, because it is a single instant seen from several countries.
 Day chips let you jump to another date and see each country's day rollover. The hour being
-viewed is marked by a continuous vertical bar that spans the whole panel, and four themes
-are available (follow Windows, light, dark and a pastel one) from the **Tema** button.
+viewed sits inside a rounded outline that runs down its column within the list, and four
+themes are available (follow Windows, light, dark and a pastel one) from the **Tema** button.
 
 The name comes from "monkey"/"mono", a pet name my wife and I use with each other — and
 also from the fact that this is a deliberately simple app that doesn't take itself too
