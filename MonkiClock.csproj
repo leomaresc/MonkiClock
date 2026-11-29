@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Shown in the tray menu, the window title and compared against GitHub releases. -->
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>MonkiClock</Product>
     <Company>MonkiClock</Company>
 
