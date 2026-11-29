@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using MonkiClock.Core;
+using MonkiClock.Interop;
 using MonkiClock.Tray;
 using MonkiClock.UI;
 
@@ -43,6 +44,7 @@ internal static class Program
 
         var settings = SettingsStore.Load();
         Theme.Apply(settings.Theme);
+        Diag.Trace($"MonkiClock {UpdateChecker.Current}");
 
         // The registry is what actually starts the app, so treat it as the source of truth: a lost or
         // quarantined settings file must not silently disable the autostart Instalar.cmd set up.
@@ -59,14 +61,98 @@ internal static class Program
         using var host = new ConverterHost(settings, tray);
 
         var context = new ApplicationContext();
-        using var menu = BuildMenu(settings, host, context);
+
+        var applyItem = new ToolStripMenuItem("Actualizar…") { Visible = false };
+        var checkItem = new ToolStripMenuItem("Buscar actualizaciones…");
+        using var menu = BuildMenu(settings, host, context, applyItem, checkItem);
+
+        UpdateInfo? pendingUpdate = null;
+        var updating = false;
+
+        // Checks: once shortly after start, then every 24 h. Offline or current = silence.
+        async Task CheckForUpdatesAsync(bool manual)
+        {
+            var found = await UpdateChecker.CheckAsync();
+            if (found is null)
+            {
+                if (manual) tray.ShowBalloon($"MonkiClock {UpdateChecker.Current}", "Estás al día.");
+                return;
+            }
+
+            pendingUpdate = found;
+            applyItem.Text = $"Actualizar a {found.Version}…";
+            applyItem.Visible = true;
+
+            var notes = string.IsNullOrWhiteSpace(found.Notes)
+                ? "Haz clic en el aviso para instalarla."
+                : $"{found.Notes}\nHaz clic en el aviso para instalarla.";
+
+            tray.ShowBalloon($"MonkiClock {found.Version} disponible", notes);
+        }
+
+        // Downloads, verifies the hash and hands over to the installer, which replaces this copy
+        // and starts the app again. Nothing runs unless the SHA-256 matches.
+        async Task ApplyUpdateAsync()
+        {
+            var info = pendingUpdate;
+            Diag.Trace($"update: aplicar solicitado pendiente={(info is null ? "no" : info.Version.ToString())} ocupado={updating}");
+            if (info is null || updating) return;
+
+            updating = true;
+            applyItem.Enabled = false;
+
+            var path = await UpdateChecker.DownloadAsync(info);
+            if (path is null)
+            {
+                tray.ShowBalloon("No se pudo actualizar", "La descarga falló o el archivo no coincide. Inténtalo más tarde.");
+                applyItem.Enabled = true;
+                updating = false;
+                return;
+            }
+
+            try
+            {
+                var start = new ProcessStartInfo(path)
+                {
+                    UseShellExecute = true,
+                    Arguments = $"/SILENT /CLOSEAPPLICATIONS /UPDATE /DIR=\"{AppContext.BaseDirectory.TrimEnd('\\')}\"",
+                };
+
+                Process.Start(start);
+                Diag.Trace($"update: instalador lanzado ({info.Version})");
+                context.ExitThread();
+            }
+            catch (Exception ex)
+            {
+                Diag.Log("ApplyUpdate", ex);
+                tray.ShowBalloon("No se pudo actualizar", "No se pudo lanzar el instalador.");
+                applyItem.Enabled = true;
+                updating = false;
+            }
+        }
 
         tray.LeftClick += host.TogglePopup;
         tray.RightClick += () => menu.Show(Cursor.Position);
         tray.HotkeyPressed += host.TogglePopup;
+        tray.BalloonClicked += () =>
+        {
+            Diag.Trace("update: aviso pulsado");
+            _ = ApplyUpdateAsync();
+        };
+        checkItem.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
+        applyItem.Click += async (_, _) => await ApplyUpdateAsync();
 
         host.ApplyHotkey();
         tray.Show("MonkiClock \u2014 Convertidor de hora");
+
+        // First look 8 s after start (outside the cold-start budget), then once a day.
+        using var updateTimer = new System.Windows.Forms.Timer { Interval = 8000 };
+        updateTimer.Tick += async (_, _) =>
+        {
+            updateTimer.Interval = (int)TimeSpan.FromHours(24).TotalMilliseconds;
+            await CheckForUpdatesAsync(manual: false);
+        };
+        updateTimer.Start();
 
         // A second launch (or an autostart entry firing) asks the primary instance to open.
         // Marshalling goes through the tray window's own message loop: safe from any thread.
@@ -103,9 +189,47 @@ internal static class Program
             case "uninstall":
                 Uninstall();
                 return true;
+            case "check-update":
+                // Console-friendly probe: check and, if there is one, download and verify.
+                // The result goes to trace.log (MONKICLOCK_TRACE=1), so it can be scripted.
+                CheckUpdateCommand().GetAwaiter().GetResult();
+                return true;
             default:
                 return false;
         }
+    }
+
+    private static async Task CheckUpdateCommand()
+    {
+        // WinExe: no console of our own. Print only if we were started from one.
+        NativeMethods.AttachConsole(-1);
+
+        var found = await UpdateChecker.CheckAsync();
+        if (found is null)
+        {
+            Diag.Trace($"check-update: sin actualizaciones (actual {UpdateChecker.Current})");
+            Console.WriteLine($"MonkiClock {UpdateChecker.Current}: sin actualizaciones nuevas.");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        Diag.Trace($"check-update: disponible {found.Version} ({found.Notes})");
+        Console.WriteLine($"MonkiClock {found.Version} disponible, descargando…");
+
+        var path = await UpdateChecker.DownloadAsync(found);
+
+        if (path is null)
+        {
+            Diag.Trace("check-update: descarga o hash fallido");
+            Console.WriteLine("No se pudo descargar o la suma SHA-256 no coincide.");
+            Environment.ExitCode = 2;
+            return;
+        }
+
+        Diag.Trace($"check-update: OK {path}");
+        Console.WriteLine($"Lista y verificada: {path}");
+        Console.WriteLine($"Ejecútala para instalarla, o ábrelo en el menú de la bandeja con 'Actualizar a {found.Version}'.");
+        Environment.ExitCode = 0;
     }
 
     private static void Install()
@@ -152,7 +276,12 @@ internal static class Program
         }
     }
 
-    private static ContextMenuStrip BuildMenu(AppSettings settings, ConverterHost host, ApplicationContext context)
+    private static ContextMenuStrip BuildMenu(
+        AppSettings settings,
+        ConverterHost host,
+        ApplicationContext context,
+        ToolStripMenuItem applyItem,
+        ToolStripMenuItem checkItem)
     {
         var menu = new ContextMenuStrip();
         MenuTheme.Apply(menu, checkMargin: true);
@@ -180,6 +309,12 @@ internal static class Program
 
         var hotkey = new ToolStripMenuItem("Atajo: Alt + Shift + T") { Enabled = false };
         menu.Items.Add(hotkey);
+
+        menu.Items.Add(new ToolStripSeparator());
+
+        // applyItem only shows up once a newer release is known.
+        menu.Items.Add(applyItem);
+        menu.Items.Add(checkItem);
 
         menu.Items.Add(new ToolStripSeparator());
 

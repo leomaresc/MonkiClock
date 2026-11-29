@@ -11,6 +11,11 @@
     <RootNamespace>MonkiClock</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
+    <!-- Shown in the tray menu, the window title and compared against GitHub releases. -->
+    <Version>1.0.0</Version>
+    <Product>MonkiClock</Product>
+    <Company>MonkiClock</Company>
+
     <!-- Per-monitor DPI awareness for crisp Fluent rendering -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
 

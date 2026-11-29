@@ -75,8 +75,9 @@ sin cerrar el panel.
 - **Panel o ventana.** Clic izquierdo / `Alt + Shift + T` abre el panel de bandeja;
   clic derecho → **Abrir** levanta una ventana normal, redimensionable, con barra de título.
 - **Atajo global.** `Alt + Shift + T` abre/cierra el panel desde cualquier parte.
-- **Todo offline.** Las reglas de husos horarios las trae Windows; no hay red, ni cuentas,
-  ni telemetría.
+- **Todo salvo las actualizaciones, offline.** Las reglas de husos horarios las trae Windows:
+  no hay cuentas ni telemetría. Lo único que toca la red es la comprobación de versión nueva
+  (una petición al día, silenciosa si no hay nada).
 
 La conversión entiende el **horario de verano** de cada país, porque delega en
 `TimeZoneInfo` del propio sistema operativo.
@@ -94,6 +95,7 @@ Core/
   Settings.cs         preferencias en %APPDATA%\MonkiClock\settings.json
   AutoStart.cs        inicio con Windows (clave Run de HKCU)
   SingleInstance.cs   mutex + mensajes para pedir "ábrete" (panel o ventana)
+  UpdateChecker.cs    comprueba y descarga releases de GitHub (verificando el SHA-256)
   Diag.cs             error.log / trace.log
 Tray/
   TrayIcon.cs         icono de bandeja con Shell_NotifyIcon
@@ -139,21 +141,32 @@ Puntos clave del diseño:
 
 ---
 
-## Cómo instalarlo como aplicación de inicio
+## Cómo instalarlo
 
-La app es **portátil**: no hay instalador de Windows. Se copia una carpeta y se ejecuta un
-archivo **una sola vez**.
+### Opción A: instalador (recomendada)
 
-### 1. Copia la carpeta
+Doble clic en **`MonkiClock-Setup-X.Y.Z.exe`** (del release de GitHub, o de `dist\` si lo
+compilas tú). Es un instalador **por usuario**: no pide administrador ni escribe en
+`Program Files`; va a `%LOCALAPPDATA%\Programs\MonkiClock`.
 
-Copia la carpeta completa (generada con `tools\make-portable.ps1`, ver más abajo) a un
-lugar definitivo, por ejemplo:
+Durante la instalación hay dos casillas:
 
-```
-C:\MonkiClock
-```
+- **Iniciar con Windows** (marcado por defecto; también se alterna desde el menú de la bandeja).
+- **Acceso directo en el escritorio** (desmarcado).
 
-Contiene:
+Al terminar quedan: el acceso directo en el menú Inicio, la entrada en **Aplicaciones y
+características** con su desinstalador, y la app en marcha junto al reloj.
+
+> Puede salir el aviso azul de SmartScreen (*"Windows protegió tu PC"*). Es normal en
+> programas sin firma digital: **Más información → Ejecutar de todas formas**.
+>
+> En Windows 11 los iconos nuevos se esconden tras la flecha **`^`**: arrastra el icono
+> hacia afuera una vez y queda fijo.
+
+### Opción B: portátil (sin instalador)
+
+Se copia una carpeta (generada con `tools\make-portable.ps1`, ver más abajo) a un lugar
+definitivo — por ejemplo `C:\MonkiClock` — y se ejecuta **una sola vez**:
 
 ```
 MonkiClock.exe            la app
@@ -163,46 +176,66 @@ Desinstalar.cmd           quitar el inicio automático
 LEEME.txt                 las mismas instrucciones para quien la use
 ```
 
-### 2. Ejecuta `Instalar.cmd` (doble clic)
+`Instalar.cmd` hace tres cosas: registra el inicio con Windows en
+`HKCU\...\Run\MonkiClock`, crea el acceso directo del menú Inicio y abre la app.
 
-Eso hace tres cosas:
-
-1. **Registra el inicio con Windows**: escribe `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MonkiClock`
-   apuntando al `.exe` de esta carpeta.
-2. **Crea un acceso directo** en el menú Inicio.
-3. **Abre la app** (aparece el icono junto al reloj).
-
-> Puede salir el aviso azul de SmartScreen (*"Windows protegió tu PC"*). Es normal en
-> programas sin firma digital: **Más información → Ejecutar de todas formas**.
->
-> En Windows 11 los iconos nuevos se esconden tras la flecha **`^`**: arrastra el icono
-> hacia afuera una vez y queda fijo.
-
-### 3. Alternativa sin scripts
-
-Si prefieres no usar los `.cmd`, la app acepta los comandos directamente:
+Sin scripts, la app acepta los comandos directamente:
 
 ```powershell
 .\MonkiClock.exe --install      # activa el inicio automático
 .\MonkiClock.exe --uninstall    # lo desactiva
 .\MonkiClock.exe --window       # abre la ventana (si la app ya corre, se la pide)
+.\MonkiClock.exe --check-update # comprueba si hay versión nueva (ver Actualizaciones)
 ```
 
-Doble clic normal (sin argumentos) sencillamente abre la app.
-
-**Importante:** el inicio automático apunta a la ruta exacta de la carpeta. Si la mueves o
-la renombras, vuelve a ejecutar `Instalar.cmd`.
+Doble clic normal (sin argumentos) sencillamente abre la app. El inicio automático apunta a
+la ruta exacta: si mueves la carpeta, vuelve a ejecutar `Instalar.cmd`.
 
 ---
 
-## Cómo quitar el inicio automático
+## Actualizaciones desde GitHub
+
+La app comprueba si hay versión nueva **8 segundos después de arrancar y luego una vez al
+día**. Si la hay, sale un aviso en la bandeja y el menú muestra **Actualizar a X.Y.Z…**:
+**nada se instala hasta que tú lo pidas** (clic en el aviso o en el menú).
+
+Al aceptar:
+
+1. Descarga el instalador a `%TEMP%` con `HttpClient`. Al no pasar por el navegador no lleva
+   *Mark of the Web*, así que no aparece el aviso de "archivo descargado de otro equipo".
+2. Verifica su **SHA-256** contra el del `manifest.json`. Si no coincide, no se ejecuta nada.
+3. Lanza `MonkiClock-Setup-X.Y.Z.exe /SILENT /CLOSEAPPLICATIONS /UPDATE /DIR="<carpeta actual>"`
+   y la app se cierra: el instalador la reemplaza en su sitio y la vuelve a arrancar.
+
+Sin red, sin releases publicados o estando al día: no pasa nada y no hay mensajes.
+
+Para publicar una versión nueva, sube `<Version>` en `MonkiClock.csproj` y:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\make-release.ps1 -Notes "Qué hay de nuevo"
+```
+
+Compila la app y el instalador, escribe `dist\manifest.json` (versión, URL, SHA-256, notas)
+e imprime el comando de `gh release create` para subir el `.exe` y el manifiesto juntos.
+
+La app busca ese manifiesto en
+`https://github.com/leomaresc/MonkiClock/releases/latest/download/manifest.json`, que es una
+redirección directa al archivo del último release: **sin API, sin token y sin límite de
+peticiones**. Para probarlo contra un manifiesto propio existe
+`MONKICLOCK_UPDATE_URL=http://…/manifest.json`.
+
+---
+
+## Cómo desinstalarlo o quitar el inicio automático
 
 Tres formas, de la más cómoda a la más manual:
 
 1. **Desde la app:** clic derecho en el icono de la bandeja → desmarca **"Iniciar con Windows"**.
    Se apaga al instante.
-2. **Con el desinstalador:** ejecuta `Desinstalar.cmd`. Quita el inicio automático, elimina
-   el acceso directo del menú Inicio y cierra la app.
+2. **Desinstalando:** *Aplicaciones y características → MonkiClock → Desinstalar* si la
+   instalaste con el instalador; o ejecuta `Desinstalar.cmd` si es la copia portátil. Quita
+   el inicio automático, el acceso directo del menú Inicio y cierra la app. Tus ciudades y
+   preferencias (`%APPDATA%\MonkiClock`) se conservan.
 3. **A mano:** borra el valor `MonkiClock` de
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (editor del Registro) o con:
 
@@ -228,6 +261,7 @@ Requisitos (sólo para quien compila, **no** para quien usa la app):
 - **.NET 8 SDK**
 - **Visual Studio Build Tools** con el workload *"Desarrollo de escritorio con C++"*
   (Native AOT necesita MSVC; no lo trae el SDK de .NET).
+- **Inno Setup 6** (sólo para el instalador): `winget install JRSoftware.InnoSetup`
 - `dumpbin`/`cl.exe` se localizan solos si MSVC está instalado.
 
 ```powershell
@@ -239,11 +273,18 @@ dotnet publish -c Release -r win-x64
 
 # Armar la carpeta portable en dist\MonkiClock
 powershell -ExecutionPolicy Bypass -File tools\make-portable.ps1
+
+# Instalador + manifest.json de una release (y el comando de gh)
+powershell -ExecutionPolicy Bypass -File tools\make-release.ps1 -Notes "Qué hay de nuevo"
 ```
 
 `tools\make-portable.ps1` cierra cualquier instancia en ejecución (Windows no deja
 sobrescribir el `.exe` mientras corre), publica, y arma `dist\MonkiClock` con los 5 archivos
 listos para copiar.
+
+`tools\make-release.ps1` hace lo mismo, compila `packaging\MonkiClock.iss` con
+`ISCC.exe /DMyAppVersion=<Version>` y escribe `dist\manifest.json` con el SHA-256 del
+instalador: es el archivo que la app descarga desde el último release.
 
 > **Detalle fácil de romper:** `vcruntime140_cor3.dll` no aparece en la tabla de imports del
 > `.exe` (se carga de forma diferida), así que el binario compila y publica sin protestar pero
@@ -266,6 +307,8 @@ listos para copiar.
 | Cambiar el origen | Clic derecho en una fila → **Usar como origen**, o menú del campo de origen |
 | Reordenar filas | Arrastrar el asa de la fila |
 | Cambiar de tema | Botón **Tema** de la cabecera, o clic derecho en el icono → **Tema** |
+| Buscar actualizaciones | Clic derecho en el icono → **Buscar actualizaciones…** |
+| Instalar una versión nueva | Clic derecho → **Actualizar a X.Y.Z…**, o clic en el aviso |
 | Quitar una ciudad | La **×** de la fila, o clic derecho → **Quitar de la lista** |
 | Agregar una ciudad | **+ Agregar ciudad o zona horaria** |
 | Desplazar la lista | Rueda del ratón |
@@ -275,7 +318,8 @@ listos para copiar.
 Si algo falla, revisa `%APPDATA%\MonkiClock\error.log`. Para un rastro detallado del ciclo
 de vida de la bandeja y el panel, define `MONKICLOCK_TRACE=1` antes de arrancar y mira
 `trace.log`. También puedes forzar un tema con `MONKICLOCK_THEME=light`, `dark` o `pastel`,
-útil para capturas.
+útil para capturas, y apuntar la comprobación de actualizaciones a un manifiesto propio con
+`MONKICLOCK_UPDATE_URL=http://…/manifest.json`.
 
 ---
 
@@ -285,7 +329,9 @@ App personal, terminada y en uso. No hay roadmap.
 
 **Limitaciones conocidas:**
 
-- El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez.
+- El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez (y una
+  actualización, aunque se verifique por SHA-256, tampoco está firmada: sin certificado no
+  hay forma de demostrarle a Windows quién la hizo).
 - El catálogo de ciudades es fijo (~30) y la lista de "agregar" no tiene buscador.
 - El panel es ancho (~1040 px): en pantallas pequeñas se ajusta al área de trabajo
   (mínimo 820 px) y la lista pasa a hacer scroll.
@@ -312,13 +358,17 @@ The name comes from "monkey"/"mono", a pet name my wife and I use with each othe
 also from the fact that this is a deliberately simple app that doesn't take itself too
 seriously.
 
-**To install as a startup app:** copy the portable folder to a permanent location and
-double-click `Instalar.cmd` once. It registers `HKCU\...\Run\MonkiClock`, creates a Start
-Menu shortcut, and launches the app. (Accept the SmartScreen prompt; the exe is unsigned.)
+**To install:** run `MonkiClock-Setup-X.Y.Z.exe` (per-user, no admin, installs to
+`%LOCALAPPDATA%\Programs\MonkiClock`, adds a Start Menu entry and an uninstaller). The
+portable route still works: copy the folder anywhere and run `Instalar.cmd` once.
+(Accept the SmartScreen prompt; the exe is unsigned.)
+
+**Updates:** the app checks GitHub releases 8 s after starting and then once a day, shows a
+tray balloon when a newer version exists, and only installs it after you accept — the
+download is SHA-256-verified against the release's `manifest.json`.
 
 **To remove the startup entry:** right-click the tray icon and untick *"Iniciar con
-Windows"*, or run `Desinstalar.cmd` (which also removes the shortcut and closes the app),
-or delete the `MonkiClock` value under `HKCU\...\Run` manually.
+Windows"*, run `Desinstalar.cmd`, or uninstall from *Apps & features*.
 
 Built with C# / .NET 8 / WinForms / Native AOT. Time-zone data comes from Windows itself,
 so the app is fully offline.

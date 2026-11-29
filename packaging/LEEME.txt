@@ -10,6 +10,9 @@ No se instala y casi no ocupa memoria (ronda los 15 MB).
 
 Cómo se instala (una sola vez)
 ------------------------------
+Nota: si instalaste con "MonkiClock-Setup.exe", estos pasos no hacen falta;
+sólo valen para la copia portátil.
+
 1. Copia esta carpeta completa a un lugar definitivo de este PC.
    Por ejemplo:  C:\MonkiClock
 
@@ -49,6 +52,16 @@ Cómo se usa
 - La rueda del ratón desplaza la lista.
 - Clic derecho en el icono -> "Abrir": abre una ventana grande y
   redimensionable con la misma vista. "Mostrar panel" es el panel normal.
+
+
+Actualizaciones
+---------------
+La app mira si hay versión nueva 8 segundos después de arrancar y luego
+una vez al día. Si la hay, aparece un aviso junto al reloj y el menú
+muestra "Actualizar a X.Y.Z...": nada se instala hasta que tú lo pidas.
+Al aceptar, descarga el instalador, comprueba su suma de comprobación
+(SHA-256), lo ejecuta en silencio y vuelve a abrir la app.
+Sin internet no ocurre nada: sigue funcionando igual.
 
 
 Cómo se desinstala

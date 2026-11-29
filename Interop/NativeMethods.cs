@@ -16,6 +16,12 @@ internal static class NativeMethods
     internal const uint NIF_MESSAGE = 0x00000001;
     internal const uint NIF_ICON = 0x00000002;
     internal const uint NIF_TIP = 0x00000004;
+    internal const uint NIF_INFO = 0x00000010;     // balloon
+    internal const uint NIIF_INFO = 0x00000001;
+
+    // shellapi.h: NIN_BALLOONSHOW = WM_USER+0 ... NIN_BALLOONUSERCLICK = WM_USER+3.
+    // (WM_USER+4 is NIN_KEYSELECT — a keyboard selection, which must NOT count as consent.)
+    internal const int NIN_BALLOONUSERCLICK = 0x0403;
 
     /// <summary>Taskbar (re)created broadcast. Re-add the icon after Explorer restarts.</summary>
     internal const uint WM_TASKBARCREATED = 0x00000000; // real value comes from RegisterWindowMessage
@@ -94,6 +100,11 @@ internal static class NativeMethods
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool Shell_NotifyIcon(uint dwMessage, ref NOTIFYICONDATA lpData);
+
+    /// <summary>ATTACH_PARENT_PROCESS: write to the console we were launched from (-1), if any.</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AttachConsole(int dwProcessId);
 
     [DllImport("shell32.dll", SetLastError = true)]
     internal static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER identifier, out RECT iconLocation);

@@ -33,6 +33,9 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     /// <summary>Raised when the global hotkey fires.</summary>
     public event Action? HotkeyPressed;
 
+    /// <summary>Raised when the user clicks a balloon we showed.</summary>
+    public event Action? BalloonClicked;
+
     /// <summary>Raised on the UI thread when another process asks us to open the flyout.</summary>
     public event Action? ShowRequested;
 
@@ -90,6 +93,26 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         _added = false;
     }
 
+    /// <summary>
+    /// Notification balloon (used to announce a new release). UI thread only — the update check
+    /// runs there, so nothing needs marshalling.
+    /// </summary>
+    public void ShowBalloon(string title, string text)
+    {
+        if (!_added) return;
+
+        var data = BuildData();
+        data.uFlags |= NativeMethods.NIF_INFO;
+        data.szInfoTitle = Clip(title, 63);
+        data.szInfo = Clip(text, 255);
+        data.dwInfoFlags = NativeMethods.NIIF_INFO;
+        data.uVersion = 12000; // milliseconds on screen (union with uVersion)
+        NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_MODIFY, ref data);
+    }
+
+    private static string Clip(string text, int max)
+        => text.Length <= max ? text : string.Concat(text.AsSpan(0, max - 1), "…");
+
     /// <summary>Screen-space bounds of our tray icon. False when it lives in the hidden overflow flyout.</summary>
     public bool TryGetIconRect(out Rectangle rect)
     {
@@ -142,6 +165,9 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
                     break;
                 case NativeMethods.WM_RBUTTONUP:
                     RightClick?.Invoke();
+                    break;
+                case NativeMethods.NIN_BALLOONUSERCLICK:
+                    BalloonClicked?.Invoke();
                     break;
             }
         }
