@@ -28,12 +28,13 @@ internal sealed class CityRow : Control
 
     private DateTimeOffset _windowStart = DateTimeOffset.MinValue;
 
-    // Rendered strip: rebuilt only when the window, size or theme changes.
+    // Rendered strip: rebuilt only when the window, size, theme or row background changes.
     private Bitmap? _timeline;
     private int _timelineW;
     private int _timelineH;
     private long _timelineWindow;
     private int _timelineTheme = -1;
+    private Color _timelineBg;
 
     // Measured once per abbreviation instead of on every paint.
     private string _abbrMeasured = "";
@@ -479,10 +480,11 @@ internal sealed class CityRow : Control
     }
 
     /// <summary>
-    /// The strip (day labels + 24 cell tones) changes only when the window, the width or the theme
-    /// changes, so it is rendered once into a bitmap and blitted. The lit hour is NOT baked in —
-    /// it is the only part that moves while you drag, and rebuilding the bitmap on every step was
-    /// costing more than everything else combined.
+    /// The strip's cells, baked once. Two things keep the text looking exactly as it does when
+    /// drawn straight onto the screen: the bitmap is <b>opaque</b> and painted with the row's own
+    /// background (ClearType computes its sub-pixel fringes against the colour underneath, so an
+    /// alpha bitmap composites them dark and the digits read bold), and the day labels — which sit
+    /// above the cells — are drawn live on the screen DC instead of being blitted.
     /// </summary>
     private void PaintTimeline(Graphics g, Rectangle clip)
     {
@@ -495,18 +497,47 @@ internal sealed class CityRow : Control
         // Blit only the part that is actually dirty: GDI+ walks the whole source otherwise, which
         // is what made a 40 px frame tick cost as much as a full row repaint.
         var src = Rectangle.Intersect(area, clip);
-        if (src.IsEmpty) return;
+        if (!src.IsEmpty)
+        {
+            g.DrawImage(
+                _timeline,
+                new Rectangle(src.X, src.Y, src.Width, src.Height),
+                src.X - area.X,
+                src.Y - area.Y,
+                src.Width,
+                src.Height,
+                System.Drawing.GraphicsUnit.Pixel);
+        }
 
-        g.DrawImage(
-            _timeline,
-            new Rectangle(src.X, src.Y, src.Width, src.Height),
-            src.X - area.X,
-            src.Y - area.Y,
-            src.Width,
-            src.Height,
-            System.Drawing.GraphicsUnit.Pixel);
-
+        PaintDayLabels(g, area, clip);
         PaintLitCell(g, area, clip);
+    }
+
+    /// <summary>Background the strip sits on — the same fill OnPaint puts behind it.</summary>
+    private Color StripBackground => IsOrigin ? Theme.RowSelected : _hover ? Theme.SurfaceHover : Theme.Surface;
+
+    /// <summary>Day labels go above the cells (row y 3..17), so they never fit in the cache.</summary>
+    private void PaintDayLabels(Graphics g, Rectangle area, Rectangle clip)
+    {
+        int firstMidnight = -1;
+        for (int i = 1; i < CellCount; i++)
+        {
+            if (_cellNewDay[i]) { firstMidnight = i; break; }
+        }
+
+        bool drawStart = firstMidnight < 0 || firstMidnight >= 3;
+        float cellW = area.Width / (float)CellCount;
+
+        for (int i = 0; i < CellCount; i++)
+        {
+            if (!_cellNewDay[i] || (i == 0 && !drawStart)) continue;
+
+            var labelRect = new Rectangle(area.X + (int)(i * cellW), Theme.S(3), Theme.S(74), Theme.S(14));
+            if (!labelRect.IntersectsWith(clip)) continue;
+
+            TextRenderer.DrawText(g, _cellDayLabels[i], Theme.CellFont, labelRect, Theme.TextTertiary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
     }
 
     /// <summary>The one cell that reads as "now": drawn live, on top of the baked strip.</summary>
@@ -534,9 +565,9 @@ internal sealed class CityRow : Control
 
     private Rectangle CacheRect => new(
         Theme.S(TimelineX),
-        0,
+        Theme.S(18),
         Math.Max(Theme.S(120), Width - Theme.S(TimelineX) - Theme.S(14)),
-        Theme.S(50));
+        Theme.S(32));
 
     private void EnsureTimelineCache()
     {
@@ -546,16 +577,22 @@ internal sealed class CityRow : Control
         if (_timeline is not null &&
             _timelineW == area.Width && _timelineH == area.Height &&
             _timelineWindow == _windowStart.Ticks &&
-            _timelineTheme == Theme.Version)
+            _timelineTheme == Theme.Version &&
+            _timelineBg == StripBackground)
         {
             return;
         }
 
+        Color background = StripBackground;
         _timeline?.Dispose();
-        var bmp = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+        // Opaque on purpose: ClearType needs the real colour underneath to compute its fringes,
+        // and an alpha bitmap would composite them dark (digits reading bold).
+        var bmp = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using (var cg = Graphics.FromImage(bmp))
         {
             cg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            cg.Clear(background);
             RenderTimeline(cg, area.Width);
         }
 
@@ -564,25 +601,31 @@ internal sealed class CityRow : Control
         _timelineH = area.Height;
         _timelineWindow = _windowStart.Ticks;
         _timelineTheme = Theme.Version;
+        _timelineBg = background;
     }
 
-    /// <summary>Draws the strip into the cache bitmap, in its own coordinates.</summary>
+    /// <summary>Draws the 24 cell tones and their numbers into the cache bitmap (its own coords).</summary>
     private void RenderTimeline(Graphics g, int width)
     {
         float cellW = width / (float)CellCount;
+        float height = Theme.S(32);
 
-        // Only label the first cell if the next midnight is not immediately on top of it.
-        int firstMidnight = -1;
-        for (int i = 1; i < CellCount; i++)
+        // GDI+ with grid-fit ClearType: TextRenderer (pure GDI) comes out unantialiased when the
+        // destination is this off-screen bitmap, which read as bold and ragged on screen.
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        using var format = new StringFormat
         {
-            if (_cellNewDay[i]) { firstMidnight = i; break; }
-        }
-        bool drawStart = firstMidnight < 0 || firstMidnight >= 3;
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap,
+        };
+        using var ink = new SolidBrush(Theme.TimelineText);
 
         for (int i = 0; i < CellCount; i++)
         {
             float x = i * cellW;
-            var cell = new RectangleF(x + 1f, Theme.S(18), cellW - 2f, Theme.S(32));
+            var cell = new RectangleF(x + 1f, 0f, cellW - 2f, height);
 
             using (var path = Theme.RoundedRect(cell, Theme.SF(4)))
             using (var brush = new SolidBrush(Tone(_cellHours[i])))
@@ -590,20 +633,12 @@ internal sealed class CityRow : Control
                 g.FillPath(brush, path);
             }
 
-            TextRenderer.DrawText(
-                g,
+            g.DrawString(
                 _cellHours[i].ToString(CultureInfo.InvariantCulture),
                 Theme.CellFont,
-                Rectangle.Round(cell),
-                Theme.TimelineText,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-
-            if (_cellNewDay[i] && (i > 0 || drawStart))
-            {
-                var labelRect = new Rectangle((int)x, Theme.S(3), Theme.S(74), Theme.S(14));
-                TextRenderer.DrawText(g, _cellDayLabels[i], Theme.CellFont, labelRect, Theme.TextTertiary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-            }
+                ink,
+                cell,
+                format);
         }
     }
 
