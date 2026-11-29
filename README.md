@@ -52,7 +52,8 @@ sin cerrar el panel.
   hacer clic en la hora exacta que te interesa.
 - **Marco de la hora.** La hora elegida queda encerrada en un recuadro redondeado que recorre
   su columna dentro de la lista: se ve siempre, por encima de las celdas, sin importar cuántas
-  filas haya ni dónde estés desplazado.
+  filas haya ni dónde estés desplazado. Al arrastrar se pega al puntero sin saltos, y en los
+  saltos (clic, cambio de día) se desliza hasta su columna.
 - **Selector de días.** Chips con la semana (`VIE 20`, `SÁB 21`…) y flechas para mover la
   semana; ves el salto de día (viernes/sábado) en cada fila y el offset real de esa fecha,
   incluido el horario de verano.
@@ -130,11 +131,11 @@ Puntos clave del diseño:
 
 | Métrica | Valor |
 |---|---|
-| RAM en reposo (privada) | ~15,5 MB |
-| RAM con el panel abierto | ~17,4 MB |
-| RAM con panel + ventana | ~17,5 MB |
+| RAM en reposo (privada) | ~14,8 MB |
+| RAM con el panel abierto | ~19 MB |
+| RAM con la ventana abierta | ~17,4 MB |
 | Arranque en frío hasta el bucle de mensajes | ~141 ms |
-| Tamaño del `.exe` (autocontenido) | ~42,5 MB |
+| Tamaño del `.exe` (autocontenido) | ~42,6 MB |
 
 ---
 
