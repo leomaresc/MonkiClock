@@ -15,7 +15,6 @@ internal sealed class ConverterView : UserControl
     private const int ThemeBtnW = 68;
     private const int DateW = 170;
     private const int StartupW = 168;
-    private const int MaxWorldGroup = 30;
 
     private enum Hot { None, Origin, Time, Now, Theme, PrevDay, NextDay, Startup, Add, Chip }
 
@@ -29,6 +28,7 @@ internal sealed class ConverterView : UserControl
     private TextBox _timeBox = null!;
 
     private string _originTz;
+    private string _originCity;
     private bool _live;
     private TimeSpan _fixedTime;
     private DateOnly _selectedDate;
@@ -91,7 +91,8 @@ internal sealed class ConverterView : UserControl
     {
         _settings = settings;
         _cities = cities;
-        _originTz = settings.Origin;
+        _originTz = settings.Origin?.TzId ?? ZoneCatalog.Santiago;
+        _originCity = settings.Origin?.City ?? ZoneCatalog.Santiago;
         _live = settings.LiveByDefault;
         _fixedTime = DateTime.Now.TimeOfDay;
         ShowTail = isPopup;
@@ -126,9 +127,16 @@ internal sealed class ConverterView : UserControl
 
     private void BuildUi()
     {
-        _originTz = _cities.Any(c => c.TzId == _originTz) ? _originTz : _cities.First().TzId;
+        // The origin is a row, not just a zone: with two cities sharing an hour the header has to
+        // name the one that was picked, so fall back city -> zone -> first row, in that order.
+        var origin = _cities.FirstOrDefault(c => c.TzId == _originTz && c.City == _originCity)
+                     ?? _cities.FirstOrDefault(c => c.TzId == _originTz)
+                     ?? _cities[0];
+        _originTz = origin.TzId;
+        _originCity = origin.City;
+        _settings.Origin = new CityRef(origin.City, origin.TzId);
 
-        Diag.Trace($"ConverterView: live={_live} origin={_originTz} cities={_cities.Count} dark={Theme.IsDark}");
+        Diag.Trace($"ConverterView: live={_live} origin={_originCity} ({_originTz}) cities={_cities.Count} dark={Theme.IsDark}");
 
         _listPanel = new BufferedPanel
         {
@@ -171,7 +179,7 @@ internal sealed class ConverterView : UserControl
     private void AddRowControl(CityZone city)
     {
         var row = new CityRow(city);
-        Diag.Trace($"CityRow: {city.City} ({city.CountryCode}) {city.TzId}");
+        Diag.Trace($"CityRow: {city.City} {city.TzId}");
         row.RemoveRequested += r => RemoveCity(r.City);
         row.TimePicked += (_, index, localX) => OnTimePicked(index, localX);
         row.TimeDragEnded += _ => OnTimeDragEnded();
@@ -190,7 +198,7 @@ internal sealed class ConverterView : UserControl
         var menu = new ContextMenuStrip();
         MenuTheme.Apply(menu);
 
-        var use = new ToolStripMenuItem("Usar como origen") { Enabled = row.City.TzId != _originTz };
+        var use = new ToolStripMenuItem("Usar como origen") { Enabled = !IsOriginRow(row) };
         use.Click += (_, _) => OnCityChosen(row.City);
         menu.Items.Add(use);
 
@@ -206,18 +214,20 @@ internal sealed class ConverterView : UserControl
     {
         if (_rows.Count <= 1) return;
 
-        var row = _rows.Find(r => r.City.TzId == city.TzId);
+        var row = _rows.Find(r => r.City == city);
         if (row is null) return;
 
         _rows.Remove(row);
         _listPanel.Controls.Remove(row);
         row.Dispose();
 
-        _settings.Pinned.Remove(city.TzId);
-        if (_originTz == city.TzId)
+        _settings.Pinned.RemoveAll(p => p is not null && p.Matches(city));
+
+        if (IsOriginRow(row))
         {
             _originTz = _rows[0].City.TzId;
-            _settings.Origin = _originTz;
+            _originCity = _rows[0].City.City;
+            _settings.Origin = new CityRef(_originCity, _originTz);
         }
 
         SettingsStore.Save(_settings);
@@ -227,11 +237,12 @@ internal sealed class ConverterView : UserControl
         LayoutChanged?.Invoke();
     }
 
+    /// <summary>Adding never checks the zone: cities with the same hour are the point of the list.</summary>
     private void AddCity(CityZone city)
     {
-        if (_rows.Any(r => r.City.TzId == city.TzId)) return;
+        if (_rows.Any(r => r.City == city)) return;
 
-        _settings.Pinned.Add(city.TzId);
+        _settings.Pinned.Add(new CityRef(city.City, city.TzId));
         SettingsStore.Save(_settings);
 
         AddRowControl(city);
@@ -419,7 +430,7 @@ internal sealed class ConverterView : UserControl
         // rows to repaint; only the frame can have travelled, which is handled on its own. This is
         // what a drag spends most of its time doing (many moves inside the same hour).
         if (MinuteStamp(instant) == _paintedMinute
-            && _originTz == _paintedOrigin
+            && OriginKey == _paintedOrigin
             && _rows.Count == _paintedRows
             && WindowStart().Ticks == _paintedWindow)
         {
@@ -446,8 +457,11 @@ internal sealed class ConverterView : UserControl
         }
 
         var start = WindowStart();
-        int selected = (int)Math.Floor((instant - start).TotalHours);
-        _selectedIndex = Math.Clamp(selected, 0, 23);
+
+        // Half-hour slots: slot 28 is 14:00, slot 29 is 14:30. The row texts and the frame are
+        // driven from here, so the whole surface steps by thirty minutes.
+        int selected = (int)((instant - start).TotalMinutes / 30);
+        _selectedIndex = Math.Clamp(selected, 0, CityRow.SlotCount - 1);
 
         // Phase 1: work out every row's text first. If anything throws, no row has been touched
         // yet, so the panel keeps one consistent state instead of a half-updated one.
@@ -473,7 +487,7 @@ internal sealed class ConverterView : UserControl
             row.OffsetFullText = texts[i].OffFull;
             row.AbbrText = texts[i].Abbr;
             row.SelectedIndex = _selectedIndex;
-            row.IsOrigin = row.City.TzId == _originTz;
+            row.IsOrigin = IsOriginRow(row);
             row.SetWindow(start);
             row.Invalidate();
         }
@@ -482,7 +496,7 @@ internal sealed class ConverterView : UserControl
         _dateText = TimeConverter.FormatWeekdayDate(originLocal);
 
         _paintedMinute = MinuteStamp(instant);
-        _paintedOrigin = _originTz;
+        _paintedOrigin = OriginKey;
         _paintedRows = _rows.Count;
         _paintedWindow = start.Ticks;
 
@@ -504,6 +518,9 @@ internal sealed class ConverterView : UserControl
 
     /// <summary>Minute resolution: the texts only ever change on a minute boundary.</summary>
     private static long MinuteStamp(DateTimeOffset t) => t.UtcTicks / TimeSpan.TicksPerMinute;
+
+    /// <summary>The origin row as an identity: two rows can share a zone, never a name.</summary>
+    private string OriginKey => $"{_originCity}|{_originTz}";
 
     private float FrameTarget() => CityRow.FrameLeft(_listPanel.Width, _selectedIndex);
 
@@ -700,8 +717,9 @@ internal sealed class ConverterView : UserControl
     private void OnTimePicked(int index, int localX)
     {
         _statPicks++;
-        var instant = WindowStart().AddHours(index);
+        var instant = WindowStart().AddMinutes(index * 30);
         var local = TimeConverter.InZone(instant, _originTz);
+        Diag.Trace($"OnTimePicked: slot={index} hora={local:HH:mm}");
 
         _fixedTime = local.TimeOfDay;
         _live = false;
@@ -762,15 +780,19 @@ internal sealed class ConverterView : UserControl
     private void OnCityChosen(CityZone city)
     {
         _originTz = city.TzId;
-        _settings.Origin = city.TzId;
+        _originCity = city.City;
+        _settings.Origin = new CityRef(city.City, city.TzId);
         SettingsStore.Save(_settings);
         RefreshData();
         Invalidate();
     }
 
+    private bool IsOriginRow(CityRow row)
+        => row.City.TzId == _originTz && row.City.City == _originCity;
+
     private void NudgeOrigin(int step)
     {
-        int idx = _rows.FindIndex(r => r.City.TzId == _originTz);
+        int idx = _rows.FindIndex(IsOriginRow);
         if (idx < 0) return;
         idx = ((idx + step) % _rows.Count + _rows.Count) % _rows.Count;
         OnCityChosen(_rows[idx].City);
@@ -818,7 +840,7 @@ internal sealed class ConverterView : UserControl
             _rows.Insert(Math.Clamp(to, 0, _rows.Count), row);
 
             _settings.Pinned.Clear();
-            foreach (var r in _rows) _settings.Pinned.Add(r.City.TzId);
+            foreach (var r in _rows) _settings.Pinned.Add(new CityRef(r.City.City, r.City.TzId));
             SettingsStore.Save(_settings);
         }
 
@@ -893,9 +915,8 @@ internal sealed class ConverterView : UserControl
             g.DrawEllipse(pen, globe.Left + (globe.Width / 4f), globe.Top, globe.Width / 2f, globe.Height);
         }
 
-        var originCity = ZoneCatalog.Get(_originTz);
         var labelRect = new Rectangle(gx + gi + Theme.S(9), _originRect.Top, _originRect.Right - (gx + gi + Theme.S(30)), _originRect.Height);
-        TextRenderer.DrawText(g, ZoneCatalog.DisplayName(originCity), Theme.TitleFont, labelRect, Theme.TextPrimary,
+        TextRenderer.DrawText(g, _originCity, Theme.TitleFont, labelRect, Theme.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         // Chevron
@@ -1239,7 +1260,7 @@ internal sealed class ConverterView : UserControl
 
         foreach (var row in _rows)
         {
-            var isOrigin = row.City.TzId == _originTz;
+            var isOrigin = IsOriginRow(row);
             var item = new ToolStripMenuItem(ZoneCatalog.DisplayName(row.City))
             {
                 Checked = isOrigin,
@@ -1255,77 +1276,50 @@ internal sealed class ConverterView : UserControl
     private void ShowThemeMenu()
         => ThemePicker.Show(this, new Point(_themeRect.Left, _themeRect.Bottom + Theme.S(2)), _settings);
 
+    /// <summary>
+    /// Santiago on its own, then the US cities grouped by time zone. Never grouped by country —
+    /// this app is Chile + the United States — and never filtered by zone either: Miami is still
+    /// offered when Nueva York is already on the list, because watching two cities that read the
+    /// same clock is the whole point.
+    /// </summary>
     private void ShowAddMenu(Point at)
     {
         var menu = new ContextMenuStrip();
         MenuTheme.Apply(menu);
 
-        var pinned = _rows.Select(r => r.City.TzId).ToHashSet();
+        var pinned = _rows.Select(r => r.City).ToHashSet();
 
-        foreach (var city in ZoneCatalog.All)
+        void AddCityItem(ToolStripMenuItem parent, CityZone city)
         {
-            if (pinned.Contains(city.TzId)) continue;
+            if (pinned.Contains(city)) return;
 
             var item = new ToolStripMenuItem(ZoneCatalog.DisplayName(city));
             var captured = city;
             item.Click += (_, _) => AddCity(captured);
+            parent.DropDownItems.Add(item);
+        }
+
+        var santiago = ZoneCatalog.SantiagoCity;
+        if (!pinned.Contains(santiago))
+        {
+            var item = new ToolStripMenuItem(santiago.City);
+            item.Click += (_, _) => AddCity(santiago);
             menu.Items.Add(item);
+            menu.Items.Add(new ToolStripSeparator());
         }
 
-
-        // Resto del mundo: agrupado por region y partido en bloques de 30, porque un menu
-        // aplanado con doscientas entradas no cabe en pantalla.
-        void AddWorld(ToolStripMenuItem parent, List<CityZone> zones)
+        foreach (var group in ZoneCatalog.Groups)
         {
-            foreach (var zone in zones)
-            {
-                if (pinned.Contains(zone.TzId)) continue;
-
-                var item = new ToolStripMenuItem(ZoneCatalog.DisplayName(zone));
-                var captured = zone;
-                item.Click += (_, _) => AddCity(captured);
-                parent.DropDownItems.Add(item);
-            }
+            var parent = new ToolStripMenuItem(group.Label);
+            foreach (var city in group.Cities) AddCityItem(parent, city);
+            if (parent.HasDropDownItems) menu.Items.Add(parent);
         }
 
-        var world = ZoneCatalog.SystemZones();
-        if (world.Count > 0)
-        {
-            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-
-            foreach (var group in world.GroupBy(z => ZoneCatalog.RegionOf(z.TzId)).OrderBy(g => g.Key, StringComparer.Ordinal))
-            {
-                var parent = new ToolStripMenuItem(ZoneCatalog.RegionLabel(group.Key));
-                var zones = group.OrderBy(z => z.TzId, StringComparer.Ordinal).ToList();
-
-                if (zones.Count <= MaxWorldGroup)
-                {
-                    AddWorld(parent, zones);
-                }
-                else
-                {
-                    for (int i = 0; i < zones.Count; i += MaxWorldGroup)
-                    {
-                        var chunk = zones.Skip(i).Take(MaxWorldGroup).ToList();
-                        var sub = new ToolStripMenuItem(ChunkLabel(chunk));
-                        AddWorld(sub, chunk);
-                        parent.DropDownItems.Add(sub);
-                    }
-                }
-
-                menu.Items.Add(parent);
-            }
-        }
-
-        static string ChunkLabel(List<CityZone> chunk)
-        {
-            static char Initial(string name) => name.Length == 0 ? '?' : char.ToUpperInvariant(name[0]);
-            char a = Initial(chunk[0].City);
-            char b = Initial(chunk[^1].City);
-            return a == b ? a.ToString() : string.Concat(a, '–', b);
-        }
+        // Nothing to offer when every city is already pinned — and never leave a dangling rule.
         if (menu.Items.Count == 0)
             menu.Items.Add(new ToolStripMenuItem("(todas agregadas)") { Enabled = false });
+        else if (menu.Items[menu.Items.Count - 1] is ToolStripSeparator)
+            menu.Items.RemoveAt(menu.Items.Count - 1);
 
         menu.Show(this, at);
     }

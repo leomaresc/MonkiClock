@@ -26,7 +26,7 @@ serio es honesto con lo que es.
 
 Una **tabla ancha con línea de tiempo de 24 horas por ciudad**: cada fila pinta su día
 completo (celdas de noche, crepúsculo y día) y la hora elegida queda marcada en la misma
-columna de todas las filas, porque es un solo instante visto desde varios países.
+columna de todas las filas, porque es un solo instante visto desde varias ciudades.
 
 Esa hora queda enmarcada por un **cuadro de esquinas redondeadas** en el color del tema, que
 recorre la columna entera dentro de la lista —sin meterse ni en la tira de días ni en el pie—,
@@ -48,8 +48,12 @@ sin cerrar el panel.
 ## Qué hace
 
 - **Una sola línea de tiempo compartida.** Arrastras sobre cualquier fila y todas las
-  ciudades se mueven juntas: es el mismo instante visto desde cada país. También puedes
+  ciudades se mueven juntas: es el mismo instante visto desde cada ciudad. También puedes
   hacer clic en la hora exacta que te interesa.
+- **Hora por hora y media hora.** La línea de tiempo se lee en pasos de 30 minutos: la celda
+  iluminada es la hora y la **cápsula blanca** de dentro dice en qué mitad estás (izquierda
+  en punto, derecha en y media). Clic donde quieras, arrastra, o escribe `15:30`, `1530`
+  o `15.30` en el campo.
 - **Marco de la hora.** La hora elegida queda encerrada en un recuadro redondeado que recorre
   su columna dentro de la lista: se ve siempre, por encima de las celdas, sin importar cuántas
   filas haya ni dónde estés desplazado. Al arrastrar se pega al puntero sin saltos, y en los
@@ -60,15 +64,20 @@ sin cerrar el panel.
 - **Convierte la hora entre ciudades al instante.** Eliges una ciudad de origen, escribes
   una hora (o dejas la hora actual) y ves esa misma hora en todas las ciudades de tu lista.
 - **Siglas en inglés.** Cada ciudad muestra su abreviatura oficial (EST/EDT, CST/CDT,
-  MST/MDT, PST/PDT, CLT/CLST, JST…) junto al offset UTC y un offset compacto (`−3`, `+5:30`).
+  MST/MDT, PST/PDT, AKST/AKDT, HST, CLT/CLST) junto al offset UTC y un offset compacto
+  (`−3`, `+5:30`).
 - **Modo en vivo.** Por defecto muestra la hora real, actualizándose sola. En cuanto
   escribes una hora o eliges un día, pasa a modo fijo. El botón **Ahora** vuelve a la hora real.
 - **Ordenar a tu gusto.** Arrastra el asa de una fila para moverla; el orden se guarda.
 - **Quitar ciudades.** La **×** de la fila, o clic derecho → *Quitar de la lista*.
-- **Varias ciudades.** Lista desplazable (rueda del ratón). Por defecto sólo están **Chile y
-  los ocho husos de Estados Unidos**; el menú de agregar trae el catálogo cuidado de ~30
-  habituales (con nombre y país en español) y, tras el separador, **todas las zonas del
-  sistema** agrupadas por región: cualquier rincón del planeta está a dos clics.
+- **Sólo Chile y Estados Unidos.** No hay países ni ciudades de fuera: la lista por defecto es
+  **Santiago + los ocho husos de EE. UU.**, y el menú de agregar trae **~56 ciudades
+  estadounidenses** agrupadas por huso (Este, Central, Montaña, Arizona, Pacífico, Alaska,
+  Hawái) más Santiago. Ninguna lleva país debajo: sólo la ciudad y su offset.
+- **Ciudades que comparten hora.** Cada fila es una ciudad, no un huso: **Miami y Nueva York
+  pueden estar las dos a la vez**, con el mismo offset y la misma hora, para verlas juntas.
+  Al agregar, sólo se oculta lo que ya está en la lista (por ciudad, nunca por huso).
+- **Lista desplazable.** Rueda del ratón sobre la lista para recorrer todas las filas.
 - **Cambiar el origen sin rodeos.** Clic derecho sobre cualquier fila → *Usar como origen*,
   o desde el menú del campo de origen (el origen actual sale marcado).
 - **Cuatro temas.** Automático (sigue a Windows), claro, oscuro y pastel. Se cambian desde
@@ -84,7 +93,7 @@ sin cerrar el panel.
   no hay cuentas ni telemetría. Lo único que toca la red es la comprobación de versión nueva
   (una petición al día, silenciosa si no hay nada).
 
-La conversión entiende el **horario de verano** de cada país, porque delega en
+La conversión entiende el **horario de verano** de cada huso, porque delega en
 `TimeZoneInfo` del propio sistema operativo.
 
 ---
@@ -96,7 +105,7 @@ Program.cs ─┬─ arranque, instancia única, hotkey, menú de bandeja
             └─ --install / --uninstall / --window
 Core/
   TimeConverter.cs    el "motor": instante + zona -> hora local, medianoche, fechas
-  ZoneCatalog.cs      catálogo curado + todas las zonas del sistema <-> zona IANA
+  ZoneCatalog.cs      Santiago + ciudades de EE. UU. agrupadas por huso <-> zona IANA
   Settings.cs         preferencias en %APPDATA%\MonkiClock\settings.json
   AutoStart.cs        inicio con Windows (clave Run de HKCU)
   SingleInstance.cs   mutex + mensajes para pedir "ábrete" (panel o ventana)
@@ -310,7 +319,8 @@ instalador: es el archivo que la app descarga desde el último release.
 | Abrir la ventana | Clic derecho en el icono → **Abrir** (o `MonkiClock.exe --window`) |
 | Menú (iniciar con Windows, salir) | Clic derecho en el icono |
 | Mover la hora de todas las ciudades | Arrastrar sobre cualquier fila de la línea de tiempo |
-| Elegir una hora concreta | Clic en la celda de esa hora, o escribirla en el campo (`15:30`, `1530`, `15.30`) |
+| Elegir una hora concreta | Clic en la celda de esa hora (**en su mitad izquierda para la hora
+  en punto, en la derecha para y media**), o escribirla en el campo (`15:30`, `1530`, `15.30`) |
 | Cambiar de día | Chips de la semana, o las flechas `<` `>` |
 | Volver a la hora real | Botón **Ahora** |
 | Cambiar el origen | Clic derecho en una fila → **Usar como origen**, o menú del campo de origen |
@@ -342,7 +352,8 @@ App personal, terminada y en uso. No hay roadmap.
 - El `.exe` no está firmado digitalmente, así que SmartScreen avisa la primera vez (y una
   actualización, aunque se verifique por SHA-256, tampoco está firmada: sin certificado no
   hay forma de demostrarle a Windows quién la hizo).
-- La lista de "agregar" no tiene buscador: con todas las zonas del sistema hay que moverse por regiones (el catálogo curado de ~30 sale primero, con nombres en español).
+- La lista de "agregar" no tiene buscador: son ~56 ciudades de EE. UU. repartidas en siete
+  submenús por huso (más Santiago), así que hay que moverse por el submenú del huso buscado.
 - El panel es ancho (~1040 px): en pantallas pequeñas se ajusta al área de trabajo
   (mínimo 820 px) y la lista pasa a hacer scroll.
 - Mover la carpeta después de instalar invalida la ruta del inicio automático (hay que
@@ -364,10 +375,16 @@ installer, no .NET runtime required: a single native (Native AOT) `.exe` that st
 opens a regular, resizable window with the same view.
 
 The view is a wide table with one 24-hour timeline per city: drag anywhere on a row and
-every city moves together, because it is a single instant seen from several countries.
-Day chips let you jump to another date and see each country's day rollover. The hour being
-viewed sits inside a rounded outline that runs down its column within the list, and four
-themes are available (follow Windows, light, dark and a pastel one) from the **Tema** button.
+every city moves together, because it is a single instant seen from several cities. The
+timeline reads in half-hour steps (a capsule inside the lit cell says whether you are on the
+hour or on the half). Day chips let you jump to another date and see each city's day rollover.
+The hour being viewed sits inside a rounded outline that runs down its column within the list,
+and four themes are available (follow Windows, light, dark and a pastel one) from the
+**Tema** button.
+
+The catalog is only Chile and the United States: Santiago plus ~56 US cities grouped by time
+zone, with no country labels anywhere. Rows are identified by city, not by zone, so Miami and
+Nueva York can be on the list at the same time — same hour, two rows to compare.
 
 The name comes from "monkey"/"mono", a pet name my wife and I use with each other — and
 also from the fact that this is a deliberately simple app that doesn't take itself too

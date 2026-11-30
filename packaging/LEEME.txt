@@ -37,7 +37,10 @@ Cómo se usa
 - Clic izquierdo en el icono: abre el panel.
 - Atajo de teclado: Alt + Shift + T
 - Arrastra sobre cualquier fila de la línea de tiempo: la hora cambia en
-  TODAS las ciudades a la vez, porque es el mismo instante en cada país.
+  TODAS las ciudades a la vez, porque es el mismo instante en cada ciudad.
+- La línea de tiempo se lee de media en media hora: la celda iluminada es la
+  hora y la cápsula blanca de dentro marca si vas en punto (izquierda) o en
+  y media (derecha). También puedes escribir la hora con minutos (15:30).
 - Los chips de días (VIE 20, SÁB 21, ...) cambian el día; las flechas
   "<" y ">" mueven la semana entera.
 - Un marco de esquinas redondeadas marca la hora que estás viendo:
@@ -47,9 +50,12 @@ Cómo se usa
 - En el pie del panel está el interruptor "Arrancar con Windows":
   ahí decides si quieres que arranque sola con Windows (también está
   en el menú del icono).
-- Por defecto solo estan Chile y Estados Unidos. En "+ Agregar ciudad o
-  zona horaria" estan las ~30 habituales y, tras el separador, todas las
-  zonas del sistema agrupadas por region.
+- Solo hay ciudades de Chile y Estados Unidos. Por defecto estan Santiago y
+  los ocho husos de EE. UU.; en "+ Agregar ciudad o zona horaria" hay ~56
+  ciudades de EE. UU. agrupadas por huso (Este, Central, Montaña, Arizona,
+  Pacífico, Alaska y Hawái). Ninguna fila lleva país, solo la ciudad y su
+  offset. Y como cada fila es una ciudad (no un huso), puedes tener juntas
+  ciudades con la misma hora: Miami y Nueva York, las dos en -5.
 - Escribe una hora en el campo de arriba para verla convertida en todas
   las ciudades. El botón "Ahora" vuelve a la hora real.
 - Arrastra el asa (⋮) de una fila para cambiar su orden; la "x" la quita.

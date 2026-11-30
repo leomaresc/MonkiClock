@@ -10,7 +10,8 @@ namespace MonkiClock.UI;
 /// </summary>
 internal sealed class CityRow : Control
 {
-    private const int CellCount = 24;
+    private const int CellCount = 24;      // hour cells baked into the strip
+    internal const int SlotCount = 48;     // half-hour slots the pointer can pick
 
     // Logical x positions. Fixed columns keep every row aligned like a table.
     private const int OffsetX = 42;
@@ -56,7 +57,11 @@ internal sealed class CityRow : Control
 
     public bool IsOrigin { get; set; }
 
-    /// <summary>Hour cell that is lit up. Set by the view from the instant — never from the glide.</summary>
+    /// <summary>
+    /// Half-hour slot that is lit up, 0..47 (slot 28 = 14:00, slot 29 = 14:30). Set by the view
+    /// from the instant — never from the glide. The strip still bakes 24 hour cells: a number only
+    /// fits in a whole hour cell, so the hour lights up and the capsule below marks the half.
+    /// </summary>
     public int SelectedIndex { get; set; }
 
     public event Action<CityRow>? RemoveRequested;
@@ -110,16 +115,20 @@ internal sealed class CityRow : Control
     {
         int left = Theme.S(TimelineX);
         int timelineW = Math.Max(Theme.S(120), containerWidth - left - Theme.S(14));
-        return timelineW / 24f;
+        return timelineW / (float)CellCount;
     }
 
     /// <summary>Breathing room between the frame and the hour cell it wraps.</summary>
     public static float FrameInset => Theme.SF(4f);
 
-    /// <summary>Where the frame rests when showing the given hour — the animation's target.</summary>
+    /// <summary>
+    /// Where the frame rests when showing the given half-hour slot — the animation's target. The
+    /// frame wraps a whole hour cell (it is the hour you are looking at); which half of that hour
+    /// is selected is the capsule painted inside the lit cell.
+    /// </summary>
     public static float FrameLeft(int containerWidth, int selectedIndex)
         => Theme.S(TimelineX)
-           + (Math.Clamp(selectedIndex, 0, 23) * TimelineCellWidth(containerWidth))
+           + ((Math.Clamp(selectedIndex, 0, SlotCount - 1) / 2) * TimelineCellWidth(containerWidth))
            - FrameInset;
 
     public static float FrameWidth(int containerWidth) => TimelineCellWidth(containerWidth) + (FrameInset * 2f);
@@ -312,13 +321,14 @@ internal sealed class CityRow : Control
         };
     }
 
+    /// <summary>Half-hour slots: each hour cell is split in two, so 14:00 and 14:30 are both hit-able.</summary>
     private void PickAt(int x)
     {
         var area = TimelineRect;
-        float cellW = area.Width / (float)CellCount;
-        int index = (int)Math.Floor((x - area.Left) / cellW);
-        index = Math.Clamp(index, 0, CellCount - 1);
-        TimePicked?.Invoke(this, index, x);
+        float slotW = area.Width / (float)SlotCount;
+        int slot = (int)Math.Floor((x - area.Left) / slotW);
+        slot = Math.Clamp(slot, 0, SlotCount - 1);
+        TimePicked?.Invoke(this, slot, x);
     }
 
     // ---------------------------------------------------------------- paint
@@ -458,8 +468,9 @@ internal sealed class CityRow : Control
         TextRenderer.DrawText(g, City.City, Theme.RowNameFont, nameRect, Theme.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var countryRect = new Rectangle(cityX, Theme.S(31), cityW, Theme.S(17));
-        TextRenderer.DrawText(g, CountryText(), Theme.RowMetaFont, countryRect, Theme.TextSecondary,
+        // Just the offset: cities carry no country label anywhere in the app any more.
+        var metaRect = new Rectangle(cityX, Theme.S(31), cityW, Theme.S(17));
+        TextRenderer.DrawText(g, OffsetFullText, Theme.RowMetaFont, metaRect, Theme.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         // Local time + date.
@@ -470,13 +481,6 @@ internal sealed class CityRow : Control
         var dateRect = new Rectangle(Theme.S(TimeX), Theme.S(32), Theme.S(TimeW), Theme.S(17));
         TextRenderer.DrawText(g, DateText, Theme.RowMetaFont, dateRect, Theme.TextTertiary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-    }
-
-    private string CountryText()
-    {
-        var country = ZoneCatalog.CountryName(City.CountryCode);
-        if (City.CountryCode == "XX" || country == OffsetFullText) return country;
-        return $"{country} \u00b7 {OffsetFullText}";
     }
 
     /// <summary>
@@ -543,7 +547,8 @@ internal sealed class CityRow : Control
     /// <summary>The one cell that reads as "now": drawn live, on top of the baked strip.</summary>
     private void PaintLitCell(Graphics g, Rectangle area, Rectangle clip)
     {
-        int hour = SelectedIndex;
+        int slot = Math.Clamp(SelectedIndex, 0, SlotCount - 1);
+        int hour = slot / 2;
         float cellW = area.Width / (float)CellCount;
         var cell = new RectangleF(area.X + (hour * cellW) + 1f, Theme.S(18), cellW - 2f, Theme.S(32));
         if (!Rectangle.Round(cell).IntersectsWith(clip)) return;
@@ -561,6 +566,20 @@ internal sealed class CityRow : Control
             Rectangle.Round(cell),
             Theme.CellSelectedText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+        // Half-hour capsule: a white pill on the half of the cell being read. The lit cell stays a
+        // whole hour because that is the only width a two-digit hour fits in at 820 px; the pill is
+        // what makes 14:00 and 14:30 look different, and it slides across when you step half an hour.
+        float half = cell.Width / 2f;
+        float capX = cell.Left + ((slot & 1) == 1 ? half : 0f) + Theme.SF(1.5f);
+        var cap = new RectangleF(capX, cell.Bottom - Theme.SF(8f), half - Theme.SF(3f), Theme.SF(4f));
+
+        if (cap.Width > 1f)
+        {
+            using var capPath = Theme.RoundedRect(cap, cap.Height / 2f);
+            using var capBrush = new SolidBrush(Theme.TextOnAccent);
+            g.FillPath(capBrush, capPath);
+        }
     }
 
     private Rectangle CacheRect => new(

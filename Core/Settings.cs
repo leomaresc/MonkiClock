@@ -3,23 +3,100 @@ using System.Text.Json.Serialization;
 
 namespace MonkiClock.Core;
 
+/// <summary>One row of the list: a city name and the zone it reads.</summary>
+/// <remarks>
+/// Stored as an object, but <see cref="CityRefConverter"/> also accepts the bare zone id that
+/// older files used, so an existing settings.json migrates on read instead of being quarantined
+/// as corrupt. The name matters: two cities may share a zone and still both be on the list.
+/// </remarks>
+[JsonConverter(typeof(CityRefConverter))]
+public sealed class CityRef
+{
+    public string City { get; set; } = "";
+    public string TzId { get; set; } = "";
+
+    public CityRef() { }
+
+    public CityRef(string city, string tzId)
+    {
+        City = city;
+        TzId = tzId;
+    }
+
+    public CityZone ToZone() => new(City, TzId);
+
+    public bool Matches(CityZone zone) => City == zone.City && TzId == zone.TzId;
+
+    public override string ToString() => $"{City} ({TzId})";
+}
+
+/// <summary>Reads {"City","TzId"} objects and the legacy "America/New_York" strings alike.</summary>
+public sealed class CityRefConverter : JsonConverter<CityRef>
+{
+    public override CityRef Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Null:
+                return new CityRef();
+
+            case JsonTokenType.String:
+            {
+                var tz = reader.GetString() ?? "";
+                return new CityRef(ZoneCatalog.CityNameFor(tz), tz);
+            }
+
+            case JsonTokenType.StartObject:
+            {
+                string city = "", tz = "";
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    if (reader.TokenType != JsonTokenType.PropertyName) { reader.Skip(); continue; }
+
+                    var name = reader.GetString();
+                    reader.Read(); // move onto the value
+                    if (name == "TzId") tz = reader.GetString() ?? "";
+                    else if (name == "City") city = reader.GetString() ?? "";
+                    else reader.Skip();
+                }
+
+                if (city.Length == 0 && tz.Length > 0) city = ZoneCatalog.CityNameFor(tz);
+                return new CityRef(city, tz);
+            }
+
+            default:
+                throw new JsonException($"Se esperaba una ciudad y llegó {reader.TokenType}.");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, CityRef value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("City", value.City);
+        writer.WriteString("TzId", value.TzId);
+        writer.WriteEndObject();
+    }
+}
+
 /// <summary>User preferences. Persisted as JSON under %APPDATA%\MonkiClock.</summary>
 public sealed class AppSettings
 {
-        public List<string> Pinned { get; set; } = new()
+    /// <summary>Rows on the list, in order. Cities that share an hour can both be here.</summary>
+    public List<CityRef> Pinned { get; set; } = new()
     {
-        ZoneCatalog.Santiago,
-        "America/New_York",
-        "America/Chicago",
-        "America/Denver",
-        "America/Phoenix",
-        "America/Los_Angeles",
-        "America/Anchorage",
-        "America/Adak",
-        "Pacific/Honolulu",
+        new("Santiago", ZoneCatalog.Santiago),
+        new("Nueva York", "America/New_York"),
+        new("Chicago", "America/Chicago"),
+        new("Denver", "America/Denver"),
+        new("Phoenix", "America/Phoenix"),
+        new("Los Ángeles", "America/Los_Angeles"),
+        new("Anchorage", "America/Anchorage"),
+        new("Adak", "America/Adak"),
+        new("Honolulu", "Pacific/Honolulu"),
     };
 
-    public string Origin { get; set; } = ZoneCatalog.Santiago;
+    /// <summary>The row every other city is converted from — city + zone, not zone alone.</summary>
+    public CityRef Origin { get; set; } = new("Santiago", ZoneCatalog.Santiago);
 
     /// <summary>
     /// Off by default: autostart is opt-in, set by Instalar.cmd. Nobody should get a registry entry
@@ -60,7 +137,11 @@ public static class SettingsStore
         {
             var json = System.IO.File.ReadAllText(File);
             var loaded = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
-            if (loaded is not null && loaded.Pinned.Count > 0) return loaded;
+            if (loaded is not null && loaded.Pinned.Count > 0)
+            {
+                loaded.Origin ??= new CityRef("Santiago", ZoneCatalog.Santiago);
+                return loaded;
+            }
         }
         catch (Exception ex)
         {

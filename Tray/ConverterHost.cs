@@ -123,21 +123,50 @@ internal sealed class ConverterHost : IDisposable
         form.Activate();
     }
 
+    /// <summary>
+    /// Turns the saved rows into <see cref="CityZone"/>s: the city keeps its own name even when it
+    /// shares a zone with another row (Miami next to Nueva York is the normal case, not a dupe),
+    /// and a zone the OS no longer knows is dropped instead of crashing the first paint.
+    /// </summary>
     private List<CityZone> ResolveCities()
     {
         var list = new List<CityZone>(_settings.Pinned.Count + 1);
-        foreach (var tz in _settings.Pinned)
+
+        foreach (var entry in _settings.Pinned)
         {
-            var city = ZoneCatalog.Get(tz);
-            if (list.All(c => c.TzId != city.TzId)) list.Add(city);
+            if (entry is null || entry.TzId.Length == 0) continue;
+
+            var city = entry.City.Length > 0 ? entry.ToZone() : ZoneCatalog.Get(entry.TzId);
+            if (!ZoneExists(city.TzId))
+            {
+                Diag.Trace($"ResolveCities: zona desconocida, fuera de la lista: {city.TzId}");
+                continue;
+            }
+
+            if (!list.Contains(city)) list.Add(city);
         }
 
-        if (list.Count == 0) list.Add(ZoneCatalog.Get(ZoneCatalog.Santiago));
+        if (list.Count == 0) list.Add(ZoneCatalog.SantiagoCity);
 
-        if (list.All(c => c.TzId != _settings.Origin))
-            list.Insert(0, ZoneCatalog.Get(_settings.Origin));
+        var origin = _settings.Origin;
+        if (origin is not null && origin.TzId.Length > 0 && ZoneExists(origin.TzId)
+            && list.All(c => c.TzId != origin.TzId))
+        {
+            list.Insert(0, origin.City.Length > 0 ? origin.ToZone() : ZoneCatalog.Get(origin.TzId));
+        }
 
         return list;
+    }
+
+    private static bool ZoneExists(string tzId)
+    {
+        try
+        {
+            TimeZoneInfo.FindSystemTimeZoneById(tzId);
+            return true;
+        }
+        catch (TimeZoneNotFoundException) { return false; }
+        catch (InvalidTimeZoneException) { return false; }
     }
 
     private void Position(Form form)

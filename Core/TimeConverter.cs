@@ -60,43 +60,16 @@ public static class TimeConverter
         {
             // Chile
             ["America/Santiago"] = ("CLT", "CLST"),
-            ["America/Punta_Arenas"] = ("CLT", null),   // Magallanes has no DST
-            ["Pacific/Easter"] = ("EAST", "EASST"),
 
-            // USA — the main use case
-            ["America/New_York"] = ("EST", "EDT"),
-            ["America/Chicago"] = ("CST", "CDT"),
-            ["America/Denver"] = ("MST", "MDT"),
-            ["America/Los_Angeles"] = ("PST", "PDT"),
-            ["America/Anchorage"] = ("AKST", "AKDT"),
-            ["Pacific/Honolulu"] = ("HST", null),
+            // USA — the whole app is Chile against the United States
+            ["America/New_York"] = ("EST", "EDT"),      // Eastern
+            ["America/Chicago"] = ("CST", "CDT"),       // Central
+            ["America/Denver"] = ("MST", "MDT"),        // Mountain
             ["America/Phoenix"] = ("MST", null),        // Arizona has no DST
-
-            // LatAm
-            ["America/Mexico_City"] = ("CST", null),    // no DST since 2022
-            ["America/Bogota"] = ("COT", null),
-            ["America/Lima"] = ("PET", null),
-            ["America/Argentina/Buenos_Aires"] = ("ART", null),
-            ["America/Sao_Paulo"] = ("BRT", null),      // no DST since 2019
-
-            // Europa
-            ["Europe/Madrid"] = ("CET", "CEST"),
-            ["Europe/London"] = ("GMT", "BST"),
-            ["Europe/Paris"] = ("CET", "CEST"),
-            ["Europe/Berlin"] = ("CET", "CEST"),
-            ["Europe/Amsterdam"] = ("CET", "CEST"),
-            ["Europe/Lisbon"] = ("WET", "WEST"),
-            ["Europe/Moscow"] = ("MSK", null),
-
-            // Asia / Oceanía
-            ["Asia/Dubai"] = ("GST", null),
-            ["Asia/Kolkata"] = ("IST", null),
-            ["Asia/Singapore"] = ("SGT", null),
-            ["Asia/Shanghai"] = ("CST", null),
-            ["Asia/Tokyo"] = ("JST", null),
-            ["Asia/Seoul"] = ("KST", null),
-            ["Australia/Sydney"] = ("AEST", "AEDT"),
-            ["Pacific/Auckland"] = ("NZST", "NZDT"),
+            ["America/Los_Angeles"] = ("PST", "PDT"),   // Pacific
+            ["America/Anchorage"] = ("AKST", "AKDT"),   // Alaska
+            ["America/Adak"] = ("HST", "HDT"),          // Aleutian: same zone family as Hawaii, with DST
+            ["Pacific/Honolulu"] = ("HST", null),       // Hawaii has no DST
 
             // Referencia
             ["UTC"] = ("UTC", null),
